@@ -795,6 +795,9 @@ install_mods() {
     # Pack metadata with Windows separators, fixed in memory for Live and its file indexer
     # (shim/packmeta.cpp); the launcher preloads it.
     cp "$MODS/shim/libpackmeta.so" "$PREFIX/shim/"
+    # Edit in Max (on by default, LIVE_MAX_EDIT=0 turns it off): Live's Linux Max editor through a launcher that
+    # preloads the editor's Linux fixes (shim/maxstatfix.c: btrfs, liveowner, shared memory, zenity).
+    cp "$MODS/shim/libmaxstatfix.so" "$MODS/shim/max-editor" "$PREFIX/shim/"
     # The Push 3 companion (Push3), which Live starts when Push hardware is connected, links
     # the Push OS update library; the image has it only in the device's system partition and
     # it waits forever for the device's update service. A stand-in that reports "no update
