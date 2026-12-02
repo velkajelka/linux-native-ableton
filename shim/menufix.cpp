@@ -14,6 +14,7 @@
 #include <QWidget>
 #include <QWindow>
 #include <QGuiApplication>
+#include <QScreen>
 #include <dlfcn.h>
 #include <climits>
 #include <cstdio>
@@ -97,6 +98,39 @@ void trace(const char *fmt, int a = 0, int b = 0, int c = 0)
 bool isMenuWindow(const QWidget *w)
 {
     return w->isVisible() && w->isWindow() && w->windowType() == Qt::ToolTip;
+}
+
+// Live places its menu windows (Qt::ToolTip, override-redirect on X11) at the
+// click point, and nothing clamps them: a menu opened near the right or bottom
+// edge is cut off by the screen. Windows' popup windows are clamped by the OS;
+// here it is done in the widget's own coordinates. A menu larger than the work
+// area keeps its top-left at the area's top-left, and a normal one stops one
+// pixel short of the edge. Qt's area is used as it is: it does not exclude the
+// panel on this desktop, and the popup's own outline is painted by Live.
+void clampMenu(QWidget *w)
+{
+    if (!w || !isMenuWindow(w))
+        return;
+    QScreen *screen = w->screen();
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+    if (!screen)
+        return;
+    const QRect area = screen->availableGeometry();
+    if (area.isEmpty())
+        return;
+    const QRect g = w->geometry();
+    const int x = g.width() >= area.width()
+        ? area.left()
+        : qBound(area.left(), g.x(), qMax(area.left(), area.right() - g.width()));
+    const int y = g.height() >= area.height()
+        ? area.top()
+        : qBound(area.top(), g.y(), qMax(area.top(), area.bottom() - g.height()));
+    if (x != g.x() || y != g.y()) {
+        trace("menu clamp %d,%d -> %d,", g.x(), g.y(), x);
+        trace("%d\n", y);
+        w->move(x, y);
+    }
 }
 
 void closeMenus()
@@ -184,6 +218,16 @@ public:
             auto *w = qobject_cast<QWidget *>(obj);
             if (!w || !isMenuWindow(w))
                 break;
+            // Keep the menu on screen; Live may set its final size or position
+            // just after showing it, so check again once the event loop runs.
+            clampMenu(w);
+            {
+                QPointer<QWidget> self(w);
+                QTimer::singleShot(0, [self] {
+                    if (self && isMenuWindow(self))
+                        clampMenu(self);
+                });
+            }
             const QPoint pos = QCursor::pos();
             bool fromMenu = false;
             const auto windows = QApplication::topLevelWidgets();
@@ -232,6 +276,12 @@ public:
         case QEvent::ApplicationDeactivate:
             closeMenus();
             break;
+        case QEvent::Resize: {
+            auto *w = qobject_cast<QWidget *>(obj);
+            if (w && isMenuWindow(w))
+                clampMenu(w);
+            break;
+        }
         case QEvent::Move: {
             // Moving a window by its title bar goes to the window manager, so
             // Live sees no press; its menus would stay behind on screen.
