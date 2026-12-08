@@ -82,6 +82,9 @@ constexpr uintptr_t kViewPass1216 = 0x20dd680;
 constexpr uintptr_t kVisibleRect1216 = 0x210ffc0;
 constexpr uintptr_t kPlaceViewReturn1216 = 0x20ddf19;
 constexpr unsigned char kPlaceViewPrologue1216[] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x48};
+// The 12.4.16 pass pushes r13 as well, unlike 12.4.7's.
+constexpr unsigned char kViewPassPrologue1216[] = {0x55, 0x41, 0x57, 0x41, 0x56, 0x41,
+                                                   0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0x18, 0x01, 0x00, 0x00};
 uintptr_t kPlaceViewReturn = 0; // 0: place-view makes no tail calls to X
 
 // Live 11.3.43 (see the header): place-view (size 0x46c), pass, visible rect, and
@@ -290,6 +293,8 @@ __attribute__((constructor)) void installMaxViews()
         kPlaceViewReturn = kPlaceViewReturn1216;
         placeViewPrologue = kPlaceViewPrologue1216;
         placeViewLen = sizeof kPlaceViewPrologue1216;
+        viewPassPrologue = kViewPassPrologue1216;
+        viewPassLen = sizeof kViewPassPrologue1216;
     }
     if (live11) {
         kPlaceView = kPlaceView11;
