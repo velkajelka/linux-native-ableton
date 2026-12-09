@@ -482,6 +482,8 @@ struct EditorKeys {
     Display *dpy;
     Window catcher;
     Window owner;
+    bool bridged = false; // the editor hosts a bridge client, which keys its plug-in
+    bool recheck = false; // the bridge window may appear just after the editor
     QHash<unsigned, XKeyEvent> down; // keys passed on to Live as pressed, by keycode
 };
 QHash<Window, EditorKeys> editorKeys;
@@ -521,10 +523,32 @@ bool focusInsideLive(Display *dpy, Window w)
     }
     return false;
 }
-// Whether a plug-in bridge has embedded a client window in the editor (a child
-// of the editor whose own child carries WM_STATE, as yabridge embeds Wine's
-// window). Such a bridge gives its plug-in the keyboard by focusing the editor
-// window while the pointer is over the plug-in, so that focus stays put.
+// A window whose WM_CLASS names a bridge client: yabridge and Wine plug-in
+// windows carry the client's .exe name there. Such a window is embedded in
+// Live's editor window, and the bridge takes the keyboard through the editor's
+// focus.
+bool bridgeClientWindow(Display *dpy, Window w)
+{
+    XClassHint hint = {};
+    bool bridge = false;
+    if (XGetClassHint(dpy, w, &hint)) {
+        const QByteArray cls = QByteArray(hint.res_class ? hint.res_class : "").toLower();
+        const QByteArray name = QByteArray(hint.res_name ? hint.res_name : "").toLower();
+        bridge = cls.contains("yabridge") || cls.contains("wine") || cls.endsWith(".exe")
+                 || name.endsWith(".exe");
+        if (hint.res_name)
+            XFree(hint.res_name);
+        if (hint.res_class)
+            XFree(hint.res_class);
+    }
+    return bridge;
+}
+
+// Whether a plug-in bridge has embedded a client window in the editor: a child
+// of the editor whose own child carries WM_STATE (older yabridge) or whose
+// WM_CLASS names the bridge client (current yabridge/Wine). Such a bridge gives
+// its plug-in the keyboard by focusing the editor window while the pointer is
+// over the plug-in, so that focus stays put.
 bool hostsEmbeddedClient(Display *dpy, Window editor, Window catcher)
 {
     const Atom wmState = XInternAtom(dpy, "WM_STATE", False);
@@ -541,6 +565,9 @@ bool hostsEmbeddedClient(Display *dpy, Window editor, Window catcher)
         if (!XQueryTree(dpy, kids[i], &root, &parent, &inner, &innerCount))
             continue;
         for (unsigned j = 0; j < innerCount && !found; ++j) {
+            found = bridgeClientWindow(dpy, inner[j]);
+            if (found)
+                break;
             int propCount = 0;
             Atom *props = XListProperties(dpy, inner[j], &propCount);
             for (int k = 0; k < propCount; ++k)
@@ -572,8 +599,9 @@ void releaseHeld(EditorKeys &keys)
 
 void editorKeysTrack(Display *dpy, Window editor, Window owner)
 {
+    static const bool off = qgetenv("LIVE_EDITOR_KEYS") == "0"; // no catcher, no key forwarding
     XWindowAttributes a;
-    if (!onGuiThread() || editorKeys.contains(editor) || !XGetWindowAttributes(dpy, editor, &a))
+    if (off || !onGuiThread() || editorKeys.contains(editor) || !XGetWindowAttributes(dpy, editor, &a))
         return;
     XSelectInput(dpy, editor, a.your_event_mask | KeyPressMask | KeyReleaseMask | FocusChangeMask);
     // The real calls: the shim's XCreateWindow and XMapWindow are for editors.
@@ -606,15 +634,20 @@ void editorKeysEvent(Display *dpy, const XEvent &ev)
     if (!onGuiThread() || editorKeys.isEmpty())
         return;
     if (ev.type == FocusIn && ev.xfocus.window == ev.xany.window) {
-        auto it = editorKeys.constFind(ev.xfocus.window);
-        if (it == editorKeys.cend())
+        auto it = editorKeys.find(ev.xfocus.window);
+        if (it == editorKeys.end())
+            return;
+        // A bridge keeps the keyboard for its plug-in (text boxes type there):
+        // leave the editor focused and forward nothing.
+        it->bridged = hostsEmbeddedClient(dpy, ev.xfocus.window, it->catcher);
+        it->recheck = !it->bridged;
+        if (it->bridged)
             return;
         Window focus = 0;
         int revert = 0;
         XGetInputFocus(dpy, &focus, &revert);
-        // The top-level itself, not a plug-in window inside it, and no bridge
-        // that keys its plug-in through this focus.
-        if (focus == ev.xfocus.window && !hostsEmbeddedClient(dpy, ev.xfocus.window, it->catcher))
+        // The top-level itself, not a plug-in window inside it.
+        if (focus == ev.xfocus.window)
             XSetInputFocus(dpy, it->catcher, RevertToParent, CurrentTime);
         return;
     }
@@ -645,6 +678,31 @@ void editorKeysEvent(Display *dpy, const XEvent &ev)
     const Window editor = keysEditor(ev.xkey.window);
     if (!editor)
         return;
+    auto tracked = editorKeys.find(editor);
+    if (tracked == editorKeys.end())
+        return;
+    // The editor may have been classified before its bridge window appeared:
+    // look once more, on the first key after a focus.
+    if (!tracked->bridged && tracked->recheck) {
+        tracked->recheck = false;
+        tracked->bridged = hostsEmbeddedClient(dpy, editor, tracked->catcher);
+    }
+    if (tracked->bridged) {
+        // The bridge keys its plug-in itself. If the catcher still holds the
+        // focus (the editor was shown before the bridge window appeared), put
+        // the focus back on the editor and pass this key to it.
+        Window focus = 0;
+        int revert = 0;
+        XGetInputFocus(dpy, &focus, &revert);
+        if (focus == tracked->catcher) {
+            XSetInputFocus(dpy, editor, RevertToParent, CurrentTime);
+            XEvent copy = ev;
+            copy.xkey.window = editor;
+            XSendEvent(dpy, editor, False, copy.type == KeyPress ? KeyPressMask : KeyReleaseMask, &copy);
+            XFlush(dpy);
+        }
+        return;
+    }
     // Out of Live's event pump, in order (equal delays run in order).
     XEvent copy = ev;
     QTimer::singleShot(0, qApp, [dpy, editor, copy]() mutable {
