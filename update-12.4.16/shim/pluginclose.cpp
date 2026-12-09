@@ -254,12 +254,20 @@ void installPluginCloseHook()
     menufixTrace("pluginclose: observer hooked\n");
 }
 
+bool maxViewCreateRect(int &x, int &y, unsigned &width, unsigned &height, void *ret); // maxviews.cpp
+void maxViewCreated(Window w);                                                        // maxviews.cpp
+bool maxViewHostMove(Display *dpy, Window w, int &x, int &y, unsigned &width, unsigned &height);
+
 extern "C" Window XCreateWindow(Display *dpy, Window parent, int x, int y, unsigned width,
                                 unsigned height, unsigned border, int depth, unsigned cls,
                                 Visual *visual, unsigned long mask, XSetWindowAttributes *attrs)
 {
     static auto real = next<decltype(&XCreateWindow)>("XCreateWindow");
+    void *caller = __builtin_return_address(0);
+    const bool scaled = maxViewCreateRect(x, y, width, height, caller); // device-view hosts: Live units to pixels
     const Window w = real(dpy, parent, x, y, width, height, border, depth, cls, visual, mask, attrs);
+    if (scaled && w)
+        maxViewCreated(w);
     if (w && currentProp && parent == DefaultRootWindow(dpy)) {
         if (!wmDeleteWindow) {
             wmProtocols = XInternAtom(dpy, "WM_PROTOCOLS", False);
@@ -353,6 +361,8 @@ extern "C" int XMoveResizeWindow(Display *dpy, Window w, int x, int y, unsigned 
     static auto real = next<decltype(&XMoveResizeWindow)>("XMoveResizeWindow");
     editorColourResized(w); // editors only (window.cpp tracks them), Live 11 and 12
     if (maxViewMoveResize(dpy, w, x, y, width, height, __builtin_return_address(0)))
+        return real(dpy, w, x, y, width, height);
+    if (maxViewHostMove(dpy, w, x, y, width, height))
         return real(dpy, w, x, y, width, height);
     editorPlacementResizing(dpy, w, x, y); // shown editors only: kept where they are
     if (!windowProps.contains(w))

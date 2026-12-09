@@ -54,6 +54,7 @@
 #include <QGuiApplication>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QSet>
 #include <X11/Xlib.h>
 #include <dlfcn.h>
 #include <link.h>
@@ -81,6 +82,9 @@ constexpr uintptr_t kPlaceView1216 = 0x2067d50, kPlaceViewEnd1216 = 0x20680a2;
 constexpr uintptr_t kViewPass1216 = 0x20dd680;
 constexpr uintptr_t kVisibleRect1216 = 0x210ffc0;
 constexpr uintptr_t kPlaceViewReturn1216 = 0x20ddf19;
+// The window Live creates for a platform view host (a device view): its rect is
+// in Live units. The call it returns to, for scaling it like place-view's moves.
+constexpr uintptr_t kHostCreateReturn1216 = 0x206776e;
 constexpr unsigned char kPlaceViewPrologue1216[] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x48};
 // The 12.4.16 pass pushes r13 as well, unlike 12.4.7's.
 constexpr unsigned char kViewPassPrologue1216[] = {0x55, 0x41, 0x57, 0x41, 0x56, 0x41,
@@ -124,6 +128,7 @@ Window lastContent;
 QHash<Window, Placed> placed;    // host and content windows, as Live last placed them
 QHash<Window, Display *> mapped; // hosts Live mapped
 QHash<Window, Display *> hidden; // hosts unmapped here
+QSet<Window> hostWindows;        // hosts created by Live itself (device views)
 double ratio = 1.0;              // pixels per Live unit applied to the placements
 double passRatio = 0;            // the scale the last pass saw (0: none yet)
 float juceScale = 0;             // the Max runtime's scale as set here (0: not yet)
@@ -346,6 +351,54 @@ bool maxViewMoveResize(Display *dpy, Window w, int &x, int &y, unsigned &width, 
     return true;
 }
 
+// Live creates the platform-view host window for a device view itself, with a
+// rect in Live units, and places it only when the view's rect changes. A view
+// it never places kept those units as pixels: the host sat at 100 % of the
+// window's scale with its 125 % content clipped until a scroll placed it.
+// Scale the create like place-view's moves are scaled.
+bool maxViewCreateRect(int &x, int &y, unsigned &width, unsigned &height, void *ret)
+{
+    if (liveBuild() != LiveBuild::Live12_4_16 || !base)
+        return false;
+    if (reinterpret_cast<uintptr_t>(ret) != base + kHostCreateReturn1216)
+        return false;
+    ratio = currentRatio();
+    const Placed p{nullptr, x, y, width, height, 0};
+    int px, py;
+    unsigned pw, ph;
+    toPixels(p, px, py, pw, ph);
+    if (px == x && py == y && pw == width && ph == height)
+        return false;
+    x = px;
+    y = py;
+    width = pw;
+    height = ph;
+    return true;
+}
+
+void maxViewCreated(Window w)
+{
+    hostWindows.insert(w);
+}
+
+// A host window Live moves without going through place-view (it re-applies the
+// rect it created the window with, in its own units). Scale it like place-view.
+bool maxViewHostMove(Display *dpy, Window w, int &x, int &y, unsigned &width, unsigned &height)
+{
+    if (!hostWindows.contains(w))
+        return false;
+    ratio = currentRatio();
+    const Placed p{dpy, x, y, width, height, 0};
+    int px, py;
+    unsigned pw, ph;
+    toPixels(p, px, py, pw, ph);
+    x = px;
+    y = py;
+    width = pw;
+    height = ph;
+    return true;
+}
+
 void maxViewMapped(Display *dpy, Window w, void *ret)
 {
     if (!fromPlaceView(ret))
@@ -372,6 +425,7 @@ void maxViewUnmapped(Window w, void *ret)
 // The platform view was destroyed (or its window is gone): forget it.
 void maxViewForget(Window w)
 {
+    hostWindows.remove(w);
     if (placed.remove(w))
         for (auto it = placed.begin(); it != placed.end();)
             it = it->host == w ? placed.erase(it) : std::next(it);
