@@ -325,7 +325,8 @@ public:
     {
         const bool live11 = liveBuild() == LiveBuild::Live11_3_43;
         // Live 12.4.16: the same code at 0x205f510 / 0x205f5b0, flag 0x9ed21b9 (setter 0x1b7da80).
-        const bool live1216 = liveBuild() == LiveBuild::Live12_4_16;
+        // Live 12.4.17: the same addresses, below its moved code.
+        const bool live1216 = ::live1216();
         const ModalCode fast = live11     ? ModalCode{0x1b95bb0, kTickFast11, sizeof kTickFast11}
                                : live1216 ? ModalCode{0x205f510, kTickFast12, sizeof kTickFast12}
                                           : ModalCode{0x1ff9770, kTickFast12, sizeof kTickFast12};

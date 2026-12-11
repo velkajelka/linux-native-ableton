@@ -297,8 +297,9 @@ uintptr_t mainBase()
     return b;
 }
 
-// Live 12.4.7 and 12.4.16 (0x214d870, the splash's call returns to 0x21c2076);
-// tests/splash-zoom.sh checks the 12.4.7 addresses against the installed Live.
+// Live 12.4.7 and 12.4.16 (0x214d870, the splash's call returns to 0x21c2076; 12.4.17:
+// the same, below its moved code); tests/splash-zoom.sh checks the 12.4.7 addresses
+// against the installed Live.
 const uintptr_t kCreateWindow = live12Pick<uintptr_t>(0x20e4770, 0x214d870);
 const unsigned char kCreateWindowPrologue[] = {0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55,
                                                0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x28};
@@ -308,7 +309,8 @@ CreateWindowFn liveCreateWindow;
 // The recorded Zoom's file (splashzoom.cpp); empty: nothing is read or written.
 const std::string &splashZoomPath()
 {
-    static const std::string path = splashZoomFile(getenv("HOME"), getenv("XDG_CONFIG_HOME"), live12Pick("12.4.7", "12.4.16"));
+    static const std::string path = splashZoomFile(getenv("HOME"), getenv("XDG_CONFIG_HOME"),
+                       liveBuild() == LiveBuild::Live12_4_17 ? "12.4.17" : live12Pick("12.4.7", "12.4.16"));
     return path;
 }
 

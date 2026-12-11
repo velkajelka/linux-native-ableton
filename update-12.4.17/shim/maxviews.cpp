@@ -282,7 +282,7 @@ __attribute__((constructor)) void installMaxViews()
                         *visibleRectPrologue = kVisibleRectPrologue;
     size_t placeViewLen = sizeof kPlaceViewPrologue, viewPassLen = sizeof kViewPassPrologue,
            visibleRectLen = sizeof kVisibleRectPrologue;
-    if (liveBuild() == LiveBuild::Live12_4_16) {
+    if (live1216()) { // 12.4.17: the same addresses, below its moved code
         kPlaceView = kPlaceView1216;
         kPlaceViewEnd = kPlaceViewEnd1216;
         kViewPass = kViewPass1216;

@@ -98,10 +98,10 @@ The commands cover Live 12 and Live 11 (`cabextract` and `python3` are only for 
 3. To install Live 12, you need your own copies of these:
 
    - the Push 3 recovery image 2.4.7 (Push3-RecoveryImage-2.4.7.zip)
-   - the Windows installer of Live 12.4.16 Suite (ableton_live_suite_12.4.16_64.zip)
+   - the Windows installer of Live 12.4.17 Suite (ableton_live_suite_12.4.17_64.zip)
 
-   If you want to update to 12.4.16 (latest version), you also need:
-   - Push 3 update file 2.4.16 (update.swu)
+   If you want to update to 12.4.17 (latest version), you also need:
+   - Push 3 update file 2.4.17 (update.swu)
 
    To install Live 11:
 

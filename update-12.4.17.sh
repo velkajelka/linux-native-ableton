@@ -1,22 +1,26 @@
 #!/usr/bin/env bash
-# Updates an installation of Ableton Live 12.4.7 (made with install.sh) to Live 12.4.16.
+# Updates an installation of Ableton Live 12.4.7 (made with install.sh), or one already
+# updated to Live 12.4.16 with update-12.4.16.sh, to Live 12.4.17.
 #
-# Live 12.4.16 comes from the Push 3 2.4.16 update (update.swu: the file Push 3 downloads
+# Live 12.4.17 comes from the Push 3 2.4.17 update (update.swu: the file Push 3 downloads
 # for its own updates). Its contents are encrypted with a key that is in the Push 3
 # system itself: install.sh keeps it in the install folder (.push3-update/); an
 # installation made before that has none, and this script then reads it from the Push 3
 # recovery image (Push3-RecoveryImage-2.4.7.zip, the one install.sh used) and keeps it there.
 #
 # What it changes in the installation (the rest, the settings, the licence and the
-# libraries stay; Live 12.4.16 takes over the 12.4.7 settings itself on its first start):
+# libraries stay; Live 12.4.17 takes over the 12.4.7 or 12.4.16 settings itself on its first
+# start):
 #   push3_opt/push3   Live and its files from the update (files that only the
 #                     installation has, like the launcher and the cursors, stay)
-#   compat_lib        FFmpeg, ICU and Theora as built for 2.4.16
-#   shim              the shim made for 12.4.16 (update-12.4.16/shim)
-# The old files are kept in .update-12.4.16-backup/; --rollback puts them back.
+#   compat_lib        FFmpeg, ICU and Theora as built for 2.4.17
+#   shim              the shim made for 12.4.17 (update-12.4.17/shim)
+# The files of Live 12.4.7 are kept in .update-12.4.17-backup/ (an installation updated to
+# 12.4.16 before has them in .update-12.4.16-backup/, which becomes that folder; its 12.4.16
+# files are not kept); --rollback puts them back.
 #
-# Usage: ./update-12.4.16.sh [options] [INSTALL_FOLDER]
-#   --swu FILE        the Push 3 2.4.16 update (default: update.swu next to this script)
+# Usage: ./update-12.4.17.sh [options] [INSTALL_FOLDER]
+#   --swu FILE        the Push 3 2.4.17 update (default: update.swu next to this script)
 #   --recovery FILE   the Push 3 recovery image, for the key (default: next to this script)
 #   --rollback        back to Live 12.4.7 (the files the update replaced)
 # Run again on an installation that is already updated, it replaces only the shim (no
@@ -25,22 +29,24 @@ set -euo pipefail
 export LC_ALL=C DEBUGFS_PAGER=__none__
 
 SCRIPT_DIR=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
-FILES=$SCRIPT_DIR/update-12.4.16 # this update's files
+FILES=$SCRIPT_DIR/update-12.4.17 # this update's files
 DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
 
-# The update and what is in it (sw-description of the Push 3 2.4.16 update).
-SWU_VERSION=2.4.16
+# The update and what is in it (sw-description of the Push 3 2.4.17 update).
+SWU_VERSION=2.4.17
 SWU_IMAGE=ableton-os-dev-image-intel-push3.ext4.gz.enc
 SWU_KEYS="push3-dev_symmetrickey push3-dev_publickey.pem"
 LIVE_OLD_SHA256=8f9052719b35d6add174c2fe9a61897c7115717bc4d3d6623697881976251dc0 # Live 12.4.7
-LIVE_NEW_SHA256=ea903aee6dcd87bee3cd63bbbf39157f0c88230a8c81799d9d35fef55c252c93 # Live 12.4.16
-PUSH3_BYTES=3685196959 # /opt/push3 in 2.4.16
+LIVE_1216_SHA256=ea903aee6dcd87bee3cd63bbbf39157f0c88230a8c81799d9d35fef55c252c93 # Live 12.4.16 (update-12.4.16.sh)
+LIVE_NEW_SHA256=b96db3c2aaaa794c7f563e39e9ed37c15159163b28ebf02139d65821da1bf342 # Live 12.4.17
+PUSH3_BYTES=3685196959 # /opt/push3 in 2.4.17
 COMPAT=(libavcodec.so.59.18.100 libavformat.so.59.16.100 libavutil.so.57.17.100 libswresample.so.4.3.100
         libswscale.so.6.4.100 libicudata.so.70.1 libicui18n.so.70.1 libicuuc.so.70.1
         libtheoradec.so.1.1.4 libtheoraenc.so.1.1.2)
 SHIM_FILES=(libmenufix.so libpackmeta.so libpathfix.so)
-BACKUP_NAME=.update-12.4.16-backup
-WORK_NAME=.update-12.4.16-work
+BACKUP_NAME=.update-12.4.17-backup
+OLD_BACKUP_NAME=.update-12.4.16-backup # update-12.4.16.sh's: Live 12.4.7's files as well
+WORK_NAME=.update-12.4.17-work
 
 # --- terminal output (as install.sh) ---------------------------------------------------
 STEPS=0 STEP=0 STEP_START=$SECONDS
@@ -119,7 +125,7 @@ for tool in debugfs openssl gzip sha256sum od dd cp realpath; do
     command -v "$tool" >/dev/null || die "$tool is missing (debugfs comes with e2fsprogs)"
 done
 for f in "${SHIM_FILES[@]}" libswupdate.so.0.1; do
-    [ -f "$FILES/shim/$f" ] || die "update-12.4.16/shim/$f is missing: keep the folder as it came"
+    [ -f "$FILES/shim/$f" ] || die "update-12.4.17/shim/$f is missing: keep the folder as it came"
 done
 
 # --- the installation --------------------------------------------------------------------
@@ -152,7 +158,8 @@ live_running() {
 live_build() {
     case $(sha256sum "$PREFIX/push3_opt/push3/Live" | cut -d' ' -f1) in
         "$LIVE_OLD_SHA256") echo 12.4.7 ;;
-        "$LIVE_NEW_SHA256") echo 12.4.16 ;;
+        "$LIVE_1216_SHA256") echo 12.4.16 ;;
+        "$LIVE_NEW_SHA256") echo 12.4.17 ;;
         *) echo other ;;
     esac
 }
@@ -182,7 +189,7 @@ choose_install() {
 # swu_members FILE: "NAME OFFSET SIZE" for each member (OFFSET: where its data starts).
 swu_members() {
     local file=$1 off=0 hdr size namesize name data total
-    total=$(stat -c %s "$file")
+    total=$(stat -L -c %s "$file") # the file, also through a link
     while [ $((off + 110)) -le "$total" ]; do
         hdr=$(dd if="$file" bs=4096 iflag=skip_bytes,count_bytes skip=$off count=110 status=none)
         case ${hdr:0:6} in 070701 | 070702) ;; *) return 1 ;; esac
@@ -272,11 +279,13 @@ keys_from_recovery() {
 # --- the uninstaller knows the new entries -----------------------------------------------------
 own_entries_in_uninstaller() {
     local u=$PREFIX/uninstall.sh
-    [ -f "$u" ] && ! grep -q 'update-12.4.16-backup' "$u" || return 0
-    if grep -q '\.update-backup\.part)' "$u"; then
-        sed -i 's/\.update-backup\.part)/.update-backup.part | .push3-update | .update-12.4.16-backup | .update-12.4.16-backup.part)/' "$u"
+    [ -f "$u" ] && ! grep -q 'update-12.4.17-backup' "$u" || return 0
+    if grep -q '\.update-12\.4\.16-backup\.part' "$u"; then # install.sh or update-12.4.16.sh added those
+        sed -i 's/\.update-12\.4\.16-backup\.part/.update-12.4.16-backup.part | .update-12.4.17-backup | .update-12.4.17-backup.part/' "$u"
+    elif grep -q '\.update-backup\.part)' "$u"; then
+        sed -i 's/\.update-backup\.part)/.update-backup.part | .push3-update | .update-12.4.16-backup | .update-12.4.16-backup.part | .update-12.4.17-backup | .update-12.4.17-backup.part)/' "$u"
     else
-        sed -i 's/| \.ableton-live-linux /| .ableton-live-linux | .push3-update | .update-12.4.16-backup | .update-12.4.16-backup.part /' "$u"
+        sed -i 's/| \.ableton-live-linux /| .ableton-live-linux | .push3-update | .update-12.4.16-backup | .update-12.4.16-backup.part | .update-12.4.17-backup | .update-12.4.17-backup.part /' "$u"
     fi
 }
 set_marker() { # set_marker VERSION: the "live" line of the install folder's marker
@@ -288,15 +297,16 @@ set_marker() { # set_marker VERSION: the "live" line of the install folder's mar
 # --- rollback ----------------------------------------------------------------------------------
 rollback() {
     local b=$PREFIX/$BACKUP_NAME f
+    [ -d "$b/push3" ] || b=$PREFIX/$OLD_BACKUP_NAME # still 12.4.16 (update-12.4.16.sh)
     [ -d "$b/push3" ] || die "$PREFIX has no backup of Live 12.4.7 ($BACKUP_NAME)"
     ! live_running || die "Live is running from $PREFIX; quit it first"
-    rm -rf "$PREFIX/push3_opt/push3.12.4.16"
-    mv "$PREFIX/push3_opt/push3" "$PREFIX/push3_opt/push3.12.4.16"
+    rm -rf "$PREFIX/push3_opt/push3.updated"
+    mv "$PREFIX/push3_opt/push3" "$PREFIX/push3_opt/push3.updated"
     mv "$b/push3" "$PREFIX/push3_opt/push3"
     for f in "$b"/compat_lib/*; do [ -e "$f" ] && { rm -f "$PREFIX/compat_lib/${f##*/}"; mv "$f" "$PREFIX/compat_lib/"; }; done
     for f in "$b"/shim/*; do [ -e "$f" ] && { rm -f "$PREFIX/shim/${f##*/}"; mv "$f" "$PREFIX/shim/"; }; done
     set_marker 12.4.7
-    rm -rf "$PREFIX/push3_opt/push3.12.4.16" "$b"
+    rm -rf "$PREFIX/push3_opt/push3.updated" "$b"
     printf '%sBack to Live 12.4.7 in %s.%s\n' "$GREEN" "$PREFIX" "$RESET"
 }
 
@@ -341,7 +351,7 @@ trap on_exit EXIT
 trap 'exit 130' INT TERM
 trap 'exit 129' HUP
 
-printf '%sAbleton Live 12.4.16 update%s (from the Push 3 %s update)\n\n' "$BOLD" "$RESET" "$SWU_VERSION"
+printf '%sAbleton Live 12.4.17 update%s (from the Push 3 %s update)\n\n' "$BOLD" "$RESET" "$SWU_VERSION"
 step "Finding the installation"
 [ -n "$PREFIX" ] || choose_install
 is_install "$PREFIX" || die "no Live 12 installation made with install.sh in $PREFIX"
@@ -350,23 +360,27 @@ grep -q '^version ' "$PREFIX/.ableton-live-linux" ||
     die "this installation is from an older release: run ./install.sh --update first, then this again"
 ! live_running || die "Live is running from $PREFIX; quit it first"
 LOG=$PREFIX/install.log
-printf '\n== %s update-12.4.16.sh from %s in %s\n' "$(date '+%F %T')" "$SCRIPT_DIR" "$PREFIX" >> "$LOG" || die "could not write to $PREFIX"
+printf '\n== %s update-12.4.17.sh from %s in %s\n' "$(date '+%F %T')" "$SCRIPT_DIR" "$PREFIX" >> "$LOG" || die "could not write to $PREFIX"
 DEBUGFS=$(command -v debugfs)
 exec 9>"$PREFIX/.install.lock"
 if command -v flock >/dev/null && ! flock -n 9; then die "an installation or update in $PREFIX is still running"; fi
 if [ $ROLLBACK = 1 ]; then ok "${PREFIX/#"$HOME"/\~}"; rollback; exit 0; fi
 BUILD=$(live_build)
 case $BUILD in
-    12.4.7) STEPS=6; ok "Live 12.4.7 in ${PREFIX/#"$HOME"/\~}" ;;
-    12.4.16) STEPS=2; ok "Live 12.4.16 in ${PREFIX/#"$HOME"/\~}: already updated, only its shim is replaced" ;;
-    *) die "$PREFIX holds neither Live 12.4.7 nor 12.4.16" ;;
+    12.4.7 | 12.4.16) STEPS=6; ok "Live $BUILD in ${PREFIX/#"$HOME"/\~}" ;;
+    12.4.17) STEPS=2; ok "Live 12.4.17 in ${PREFIX/#"$HOME"/\~}: already updated, only its shim is replaced" ;;
+    *) die "$PREFIX holds none of Live 12.4.7, 12.4.16 and 12.4.17" ;;
 esac
+# Live 12.4.7's files from an update to 12.4.16, or none: Live 12.4.16 (update-12.4.16.sh)
+# can be rolled back to 12.4.7 from them, and so can 12.4.17 after this update.
+OLD_BACKUP=""
+[ "$BUILD" != 12.4.16 ] || [ ! -d "$PREFIX/$OLD_BACKUP_NAME/push3" ] || OLD_BACKUP=$PREFIX/$OLD_BACKUP_NAME
 WORK=$PREFIX/$WORK_NAME
 rm -rf "$WORK"
 mkdir -p "$WORK"
 cd "$WORK" # debugfs takes output paths without quoting: keep them relative
 
-if [ "$BUILD" = 12.4.7 ]; then
+if [ "$BUILD" != 12.4.17 ]; then
     if [ -z "$SWU" ]; then
         for f in "$SCRIPT_DIR/update.swu" "$SCRIPT_DIR"/*.swu; do [ -f "$f" ] && { SWU=$f; break; }; done
     fi
@@ -401,7 +415,7 @@ if [ "$BUILD" = 12.4.7 ]; then
     [ -n "$expected" ] && [ "$(member_data "$IMG_OFF" "$IMG_SIZE" | sha256sum | cut -d' ' -f1)" = "$expected" ] || die "$(basename "$SWU") is damaged (the system image does not match its checksum)"
     ok "Push 3 $version, signed by Ableton"
 
-    step "Unpacking Live 12.4.16 from it"
+    step "Unpacking Live 12.4.17 from it"
     need=$((9 * 1000 * 1000 * 1000))
     [ "$(df -Pk "$WORK" | awk 'NR==2 {print $4 * 1024}')" -ge $need ] || die "the update needs $(human $need) free in $PREFIX"
     ( member_data "$IMG_OFF" "$IMG_SIZE" | openssl enc -d -aes-256-cbc -K "$KEY" -iv "$IV" 2>>"$LOG" | gzip -dc 2>>"$LOG" |
@@ -419,9 +433,9 @@ if [ "$BUILD" = 12.4.7 ]; then
     for f in "${COMPAT[@]}"; do echo "dump /usr/lib/$f lib/$f"; done > libs.cmd
     "$DEBUGFS" -f libs.cmd rootfs.img >/dev/null 2>>"$LOG"
     rm -f rootfs.img
-    [ "$(sha256sum opt/push3/Live | cut -d' ' -f1)" = "$LIVE_NEW_SHA256" ] || die "the update's Live is not Live 12.4.16"
+    [ "$(sha256sum opt/push3/Live | cut -d' ' -f1)" = "$LIVE_NEW_SHA256" ] || die "the update's Live is not Live 12.4.17"
     for f in "${COMPAT[@]}"; do [ -s "lib/$f" ] || die "the update has no /usr/lib/$f"; done
-    ok "Live 12.4.16"
+    ok "Live 12.4.17"
 fi
 
 step "Updating the installation"
@@ -433,7 +447,7 @@ cp -a "$PREFIX/.ableton-live-linux" "$B/marker"
 [ ! -f "$PREFIX/uninstall.sh" ] || cp -a "$PREFIX/uninstall.sh" "$B/uninstall.sh"
 for f in "${SHIM_FILES[@]}"; do [ ! -e "$PREFIX/shim/$f" ] || cp -a "$PREFIX/shim/$f" "$B/shim/"; done
 cp -a "$PREFIX/compat_lib/libswupdate.so.0.1" "$B/compat_lib/" 2>/dev/null || true
-if [ "$BUILD" = 12.4.7 ]; then
+if [ "$BUILD" != 12.4.17 ]; then
     for f in "${COMPAT[@]}"; do [ ! -e "$PREFIX/compat_lib/$f" ] || cp -a "$PREFIX/compat_lib/$f" "$B/compat_lib/"; done
     # The new tree: the old one's files (links, no copies), the update's over them.
     APP=$PREFIX/push3_opt/push3
@@ -451,18 +465,25 @@ for f in "${SHIM_FILES[@]}"; do rm -f "$PREFIX/shim/$f"; cp "$FILES/shim/$f" "$P
 rm -f "$PREFIX/compat_lib/libswupdate.so.0.1"
 cp "$FILES/shim/libswupdate.so.0.1" "$PREFIX/compat_lib/"
 own_entries_in_uninstaller
-set_marker 12.4.16
+set_marker 12.4.17
 if [ "$BUILD" = 12.4.7 ]; then
     rm -rf "$PREFIX/$BACKUP_NAME"
     mv "$B" "$PREFIX/$BACKUP_NAME"
+    APPLYING=0
 else
-    rm -rf "$B" # the backup of 12.4.7 from the update stays
+    # From 12.4.16: its files go; Live 12.4.7's from its update stay the backup, under this
+    # update's name (--rollback takes either name). From 12.4.17: only the shim was replaced.
+    APPLYING=0
+    rm -rf "$B"
+    if [ -n "$OLD_BACKUP" ]; then
+        rm -rf "$PREFIX/$BACKUP_NAME"
+        mv "$OLD_BACKUP" "$PREFIX/$BACKUP_NAME"
+    fi
 fi
-APPLYING=0
 ok
 
-printf '\n%sLive 12.4.16 is installed in %s.%s\n' "$GREEN$BOLD" "${PREFIX/#"$HOME"/\~}" "$RESET"
-[ "$BUILD" = 12.4.16 ] || {
-    printf 'On its first start it takes over the settings and the licence of Live 12.4.7.\n'
-    printf 'Back to Live 12.4.7: %s --rollback %s\n' "$0" "$PREFIX"
+printf '\n%sLive 12.4.17 is installed in %s.%s\n' "$GREEN$BOLD" "${PREFIX/#"$HOME"/\~}" "$RESET"
+[ "$BUILD" = 12.4.17 ] || {
+    printf 'On its first start it takes over the settings and the licence of Live %s.\n' "$BUILD"
+    if [ -d "$PREFIX/$BACKUP_NAME/push3" ]; then printf 'Back to Live 12.4.7: %s --rollback %s\n' "$0" "$PREFIX"; fi
 }

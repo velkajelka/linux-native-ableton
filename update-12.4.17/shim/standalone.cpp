@@ -84,7 +84,7 @@ void applyBytePatches(uintptr_t base)
          {0x31, 0xc9, 0x66, 0x90, 0x45, 0x31, 0xc0, 0x66, 0x90}},
         {0x760c9fc, PROT_READ, 1, {0x09}, {0x0d}},
     };
-    // Live 12.4.16: the same three patches.
+    // Live 12.4.16: the same three patches (moved by live1216Address on 12.4.17).
     static const BytePatch patches1216[] = {
         {0x3d90040, PROT_READ | PROT_EXEC, 1, {0x83}, {0xc3}},
         {0x3ecfe5e, PROT_READ | PROT_EXEC, 9, {0x8b, 0x4c, 0x24, 0x30, 0x44, 0x8b, 0x44, 0x24, 0x34},
@@ -120,14 +120,14 @@ void applyBytePatches(uintptr_t base)
     const bool live11 = liveBuild() == LiveBuild::Live11_3_43;
     if (!live11 && !live12())
         return;
-    const bool live1216 = liveBuild() == LiveBuild::Live12_4_16;
+    const bool live1216 = ::live1216();
     const BytePatch *list = live11 ? patches11 : live1216 ? patches1216 : patches12;
     const size_t count = live11     ? sizeof patches11 / sizeof *patches11
                          : live1216 ? sizeof patches1216 / sizeof *patches1216
                                     : sizeof patches12 / sizeof *patches12;
     int done = 0;
     for (size_t i = 0; i < count; ++i)
-        done += patchBytes(base + list[i].at, list[i].expected, list[i].replacement, list[i].len, list[i].protection);
+        done += patchBytes(base + live1216Address(list[i].at), list[i].expected, list[i].replacement, list[i].len, list[i].protection);
     menufixTrace("standalone: byte patches %d of %d\n", done, int(count));
 }
 

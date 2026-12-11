@@ -86,7 +86,8 @@ void linkUserThemes(const std::string &app)
     switch (liveBuild()) {
     case LiveBuild::Live11_3_43: user += "/Ableton/Themes/Live 11"; break; // Live 11 and 12 themes differ
     case LiveBuild::Live12_4_7:
-    case LiveBuild::Live12_4_16: user += "/Ableton/Themes/Live 12"; break;
+    case LiveBuild::Live12_4_16:
+    case LiveBuild::Live12_4_17: user += "/Ableton/Themes/Live 12"; break;
     default: return;
     }
     mkdirs(user);

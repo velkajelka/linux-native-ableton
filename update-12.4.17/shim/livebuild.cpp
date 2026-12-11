@@ -2,6 +2,7 @@
 //   Live 12.4.7  (Push 3 2.4.7):  0e5b75d81930b23fbeb5febaecc718498ad2c8c9
 //   Live 11.3.43 (Push 3 1.2.23): c4330b0c200e70e2fb20ff1f76ec812544e5b39d
 //   Live 12.4.16 (Push 3 2.4.16): f8383b8c5a117c66592fbb6040e4061c305a95b6
+//   Live 12.4.17 (Push 3 2.4.17): 6d5f246bd6d9dfaa28fbce76b086a022a1bb6d12
 #include "livebuild.h"
 #include <elf.h>
 #include <link.h>
@@ -15,6 +16,8 @@ const unsigned char kId11[20] = {0xc4, 0x33, 0x0b, 0x0c, 0x20, 0x0e, 0x70, 0xe2,
                                  0xff, 0x1f, 0x76, 0xec, 0x81, 0x25, 0x44, 0xe5, 0xb3, 0x9d};
 const unsigned char kId1216[20] = {0xf8, 0x38, 0x3b, 0x8c, 0x5a, 0x11, 0x7c, 0x66, 0x59, 0x2f,
                                    0xbb, 0x60, 0x40, 0xe4, 0x06, 0x1c, 0x30, 0x5a, 0x95, 0xb6};
+const unsigned char kId1217[20] = {0x6d, 0x5f, 0x24, 0x6b, 0xd6, 0xd9, 0xdf, 0xaa, 0x28, 0xfb,
+                                   0xce, 0x76, 0xb0, 0x86, 0xa0, 0x22, 0xa1, 0xbb, 0x6d, 0x12};
 
 LiveBuild detect()
 {
@@ -40,6 +43,8 @@ LiveBuild detect()
                             *result = LiveBuild::Live11_3_43;
                         else if (!memcmp(desc, kId1216, 20))
                             *result = LiveBuild::Live12_4_16;
+                        else if (!memcmp(desc, kId1217, 20))
+                            *result = LiveBuild::Live12_4_17;
                     }
                     p = desc + ((note->n_descsz + 3) & ~3u);
                 }

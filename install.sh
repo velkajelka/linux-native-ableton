@@ -13,8 +13,8 @@
 # usage: install.sh [--version 12|11] [--edition N] [--prefix DIR] [--portable] [--cpu auto|avx512|avx2]
 #   Put the Push 3 recovery image and the Windows Live Suite installer in this
 #   script's folder: Live 12: Push3-RecoveryImage-2.4.7.zip and
-#   ableton_live_suite_12.4.16_64.zip (or 12.4.7's: the files taken from it are the
-#   same); Live 11: Push3-RecoveryImage-1.2.23.zip and
+#   ableton_live_suite_12.4.17_64.zip (or 12.4.16's or 12.4.7's: the files taken from
+#   it are the same); Live 11: Push3-RecoveryImage-1.2.23.zip and
 #   ableton_live_suite_11.3.43_64.zip (both pairs may be there).
 #   No options are needed: on a terminal it asks for the version, the edition, a
 #   normal or portable installation and the install folder, each with a default.
@@ -89,15 +89,16 @@ XCB_LIBS=(libxcb-icccm.so.4 libxcb-image.so.0 libxcb-util.so.1 libxcb-keysyms.so
 #   SUITE_PARTS       the Suite installer's files that are needed
 #   PUSH_GLOB, SUITE_GLOB (with *_SKIP: names of the other version's files)
 set_version() {
-    LIVE12416_SHA256=""
+    LIVE12416_SHA256="" LIVE12417_SHA256=""
     case $LIVE_MAJOR in
     12)
         LIVE_FULL=12.4.7 PUSH_VERSION=2.4.7
         LIVE12416_SHA256=ea903aee6dcd87bee3cd63bbbf39157f0c88230a8c81799d9d35fef55c252c93 # Live after update-12.4.16.sh
+        LIVE12417_SHA256=b96db3c2aaaa794c7f563e39e9ed37c15159163b28ebf02139d65821da1bf342 # Live after update-12.4.17.sh
         LIVE_SHA256=8f9052719b35d6add174c2fe9a61897c7115717bc4d3d6623697881976251dc0
         NEEDED_GB=25 PROGRAM_DONE_GB=13 AFTER_GB=7
         PUSH3_BYTES=3655802632  # /opt/push3
-        SUITE_BYTES=3375249763  # SUITE_PARTS (the same files in 12.4.7's and 12.4.16's installer)
+        SUITE_BYTES=3375249763  # SUITE_PARTS (the same files in 12.4.7's, 12.4.16's and 12.4.17's installer)
         # FFmpeg 5, ICU 70, Theora
         COMPAT=(libavcodec.so.59.18.100 libavformat.so.59.16.100 libavutil.so.57.17.100 libswresample.so.4.3.100
                 libswscale.so.6.4.100 libicudata.so.70.1 libicui18n.so.70.1 libicuuc.so.70.1
@@ -349,7 +350,7 @@ own_entry() {
     case $1 in
         push3_opt | compat_lib | shim | tools | live-home | Options-desktop.txt | start-live.sh | install.log | uninstall.sh | uninstall.sh.part | \
             .install.lock | .install-program | .install-content | .install-work.* | .ableton-live-linux | .update-backup | .update-backup.part | \
-            .push3-update | .update-12.4.16-backup | .update-12.4.16-backup.part) return 0 ;;
+            .push3-update | .update-12.4.16-backup | .update-12.4.16-backup.part | .update-12.4.17-backup | .update-12.4.17-backup.part) return 0 ;;
     esac
     return 1
 }
@@ -651,10 +652,12 @@ $(printf '         %s\n' "${list[@]}")"
     LIVE_MAJOR=$s
     set_version
     check_mods
-    # update-12.4.16.sh replaces Live 12.4.7 with 12.4.16 and the shim with one made for it;
-    # this update's shim knows only 12.4.7.
-    [ "$(sha256sum "$APP/Live" | cut -d' ' -f1)" != "$LIVE12416_SHA256" ] ||
-        die "$PREFIX runs Live 12.4.16 (update-12.4.16.sh): run ./update-12.4.16.sh to update its files"
+    # update-12.4.17.sh (before it update-12.4.16.sh) replaces Live 12.4.7 with a newer Live
+    # and the shim with one made for it; this update's shim knows only 12.4.7.
+    case $(sha256sum "$APP/Live" | cut -d' ' -f1) in
+        "$LIVE12416_SHA256") die "$PREFIX runs Live 12.4.16 (update-12.4.16.sh): run ./update-12.4.17.sh to update it to 12.4.17" ;;
+        "$LIVE12417_SHA256") die "$PREFIX runs Live 12.4.17 (update-12.4.17.sh): run ./update-12.4.17.sh to update its files" ;;
+    esac
     ! live_running || die "Live is running from $PREFIX; quit it first"
     [ -w "$PREFIX" ] || die "$PREFIX is not writable"
     exec 9>"$PREFIX/.install.lock"
@@ -1239,7 +1242,7 @@ if [ -z "$LIVE_MAJOR" ]; then
         ASKED=1
         printf '\n%sWhich Ableton Live do you want to install?%s\n' "$BOLD" "$RESET"
         for v in 12 11; do
-            if [ $v = 12 ]; then name="Live 12.4.7 " files=$files12 need="Push3-RecoveryImage-2.4.7.zip and ableton_live_suite_12.4.16_64.zip"
+            if [ $v = 12 ]; then name="Live 12.4.7 " files=$files12 need="Push3-RecoveryImage-2.4.7.zip and ableton_live_suite_12.4.17_64.zip"
             else name="Live 11.3.43" files=$files11 need="Push3-RecoveryImage-1.2.23.zip and ableton_live_suite_11.3.43_64.zip"; fi
             printf '  %s%s%s  %s%s\n' "$BOLD" "$v" "$RESET" "$name" "$([ $v != "$default" ] || echo "  (default)")"
             if [ -n "$files" ]; then printf '        %sfiles found:%s %s\n' "$GREEN" "$RESET" "$files"

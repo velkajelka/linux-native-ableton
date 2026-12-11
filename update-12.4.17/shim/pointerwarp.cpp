@@ -235,7 +235,7 @@ void installPointerWarp()
     if (!live11 && !live12())
         return; // not ported to this Live build
     base = mainBase();
-    if (liveBuild() == LiveBuild::Live12_4_16) { // the same code
+    if (live1216()) { // the same code (12.4.17: the same addresses, below its moved code)
         kGetPosition = 0x204a900;
         kSetPosition = 0x204a820;
         kPointerDisabled = 0x20b8370;

@@ -77,6 +77,7 @@ constexpr Addresses k11 = {0x25cbc30, {0x41, 0x56, 0x53, 0x50, 0x48, 0x89, 0xf3,
                            0x7c80d40, 0x1949480, 0x1983740, 0x82686c0, 0x25e1f60, 0x25db580, {0x25db410, 0x25db430},
                            0x25ac460};
 // Live 12.4.16 (Push 3 2.4.16): the same code at new addresses; Add jumps to 0x1e09fb0.
+// Live 12.4.17 uses these as they are: all are below its moved code (livebuild.h).
 constexpr Addresses k1216 = {0x2dd0150, {0x48, 0x8b, 0xbf, 0x90, 0x00, 0x00, 0x00, 0x48, 0x8b, 0x36, 0xe9, 0x51, 0x9e, 0x03, 0xff}, 15,
                              0x1e09fb0, 0x2de86dd, 0x1c83650, 0x110,
                              0x2ddfdd0, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x20}, 13,
@@ -308,7 +309,7 @@ __attribute__((constructor)) void installAudioDrivers()
 {
     A = liveBuild() == LiveBuild::Live12_4_7    ? &k12
         : liveBuild() == LiveBuild::Live11_3_43 ? &k11
-        : liveBuild() == LiveBuild::Live12_4_16 ? &k1216
+        : live1216()                             ? &k1216
                                                 : nullptr;
     if (!A)
         return;

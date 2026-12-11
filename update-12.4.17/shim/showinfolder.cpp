@@ -180,7 +180,7 @@ bool installShowInFolderAt(uintptr_t base)
 void installShowInFolder()
 {
     if (!live12()) {
-        menufixTrace("showinfolder: not Live 12.4.7 or 12.4.16, nothing replaced\n");
+        menufixTrace("showinfolder: not Live 12.4.7, 12.4.16 or 12.4.17, nothing replaced\n");
         return;
     }
     if (installShowInFolderAt(mainExecutableBase()))

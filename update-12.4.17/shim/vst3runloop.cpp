@@ -186,7 +186,7 @@ struct Slot {
     uintptr_t original; // expected queryInterface (file vaddr)
 };
 constexpr Slot kSlots[] = {{0x967c740, 0x3e94210}, {0x96978b0, 0x3f91130}};
-constexpr Slot kSlots1216[] = {{0x99786f0, 0x3ecfca0}, {0x9993868, 0x3fcc5c0}}; // Live 12.4.16, the same code
+constexpr Slot kSlots1216[] = {{0x99786f0, 0x3ecfca0}, {0x9993868, 0x3fcc5c0}}; // Live 12.4.16, the same code (12.4.17: moved)
 QueryFn originals[2];
 
 template <int N>
@@ -309,7 +309,7 @@ void installVst3RunLoop()
     for (int i = 0; i < 2; ++i) {
         const Slot &s = live12Pick(kSlots, kSlots1216)[i];
         auto *slot = reinterpret_cast<uintptr_t *>(base + s.slot);
-        if (*slot != base + s.original) {
+        if (*slot != base + live1216Address(s.original)) {
             menufixTrace("runloop: slot %d mismatch, not patched\n", i);
             continue;
         }

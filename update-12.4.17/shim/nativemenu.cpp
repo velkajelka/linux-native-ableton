@@ -1005,7 +1005,7 @@ void installNativeMenu()
     }
     if (!live12())
         return; // not ported to this Live build
-    if (liveBuild() == LiveBuild::Live12_4_16) { // the same code and layouts
+    if (live1216()) { // the same code and layouts (12.4.17: the same addresses, below its moved code)
         kGetTheme = 0x22cab90;
         kGetColor = 0x22cac80;
         kTheme = 0x9f1bd78;

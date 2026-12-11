@@ -102,7 +102,8 @@ double xResource(Display *dpy, const char *name);         // scalechange.cpp
 
 namespace {
 
-// Live 12 addresses per build (12.4.7 first, then 12.4.16: the same code).
+// Live 12 addresses per build (12.4.7 first, then 12.4.16: the same code). Live 12.4.17
+// uses 12.4.16's as they are: all are below its moved code (livebuild.h).
 struct CodeCheck {
     uintptr_t address;
     const char *bytes; // expected first bytes, hex
@@ -127,7 +128,7 @@ constexpr DragAddresses kDrag12416 = {0x9759518, 0x2058d10, 0x9f00b68, 0x211fc40
                                       0x204a737};
 const DragAddresses &drag12()
 {
-    return liveBuild() == LiveBuild::Live12_4_16 ? kDrag12416 : kDrag1247;
+    return live1216() ? kDrag12416 : kDrag1247;
 }
 constexpr uintptr_t kViewDragFiles = 0x58;
 constexpr uintptr_t kViewDragTarget = 0x140;
