@@ -15,6 +15,7 @@
 #                     installation has, like the launcher and the cursors, stay)
 #   compat_lib        FFmpeg, ICU and Theora as built for 2.4.17
 #   shim              the shim made for 12.4.17 (update-12.4.17/shim)
+#   uninstall.sh      written again by this release's install.sh
 # The files of Live 12.4.7 are kept in .update-12.4.17-backup/ (an installation updated to
 # 12.4.16 before has them in .update-12.4.16-backup/, which becomes that folder; its 12.4.16
 # files are not kept); --rollback puts them back.
@@ -23,8 +24,8 @@
 #   --swu FILE        the Push 3 2.4.17 update (default: update.swu next to this script)
 #   --recovery FILE   the Push 3 recovery image, for the key (default: next to this script)
 #   --rollback        back to Live 12.4.7 (the files the update replaced)
-# Run again on an installation that is already updated, it replaces only the shim (no
-# update file needed).
+# Run again on an installation that is already updated, it replaces only the shim and
+# uninstall.sh (no update file needed).
 set -euo pipefail
 export LC_ALL=C DEBUGFS_PAGER=__none__
 
@@ -368,7 +369,7 @@ if [ $ROLLBACK = 1 ]; then ok "${PREFIX/#"$HOME"/\~}"; rollback; exit 0; fi
 BUILD=$(live_build)
 case $BUILD in
     12.4.7 | 12.4.16) STEPS=6; ok "Live $BUILD in ${PREFIX/#"$HOME"/\~}" ;;
-    12.4.17) STEPS=2; ok "Live 12.4.17 in ${PREFIX/#"$HOME"/\~}: already updated, only its shim is replaced" ;;
+    12.4.17) STEPS=2; ok "Live 12.4.17 in ${PREFIX/#"$HOME"/\~}: already updated, only its shim and uninstaller are replaced" ;;
     *) die "$PREFIX holds none of Live 12.4.7, 12.4.16 and 12.4.17" ;;
 esac
 # Live 12.4.7's files from an update to 12.4.16, or none: Live 12.4.16 (update-12.4.16.sh)
@@ -464,7 +465,12 @@ fi
 for f in "${SHIM_FILES[@]}"; do rm -f "$PREFIX/shim/$f"; cp "$FILES/shim/$f" "$PREFIX/shim/$f"; done
 rm -f "$PREFIX/compat_lib/libswupdate.so.0.1"
 cp "$FILES/shim/libswupdate.so.0.1" "$PREFIX/compat_lib/"
-own_entries_in_uninstaller
+# This release's uninstaller; without install.sh next to this script, the old one learns the new entries.
+if ! { [ -f "$SCRIPT_DIR/install.sh" ] &&
+    LIVE_INSTALLER_TERMINAL=1 bash "$SCRIPT_DIR/install.sh" --write-uninstaller "$PREFIX" < /dev/null >> "$LOG" 2>&1; }; then
+    own_entries_in_uninstaller
+    note "uninstall.sh could not be renewed; the old one stays (install.sh from this release must be next to this script)."
+fi
 set_marker 12.4.17
 if [ "$BUILD" = 12.4.7 ]; then
     rm -rf "$PREFIX/$BACKUP_NAME"

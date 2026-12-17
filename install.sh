@@ -72,7 +72,7 @@ fi
 
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 PREFIX=""
-PREFIX_SET=0 PORTABLE=0 CPU_CHOICE=auto LIVE_MAJOR="" EDITION="" UPDATE=0 UPDATE_DIR=""
+PREFIX_SET=0 PORTABLE=0 CPU_CHOICE=auto LIVE_MAJOR="" EDITION="" UPDATE=0 UPDATE_DIR="" UNINSTALLER_DIR=""
 # Qt's xcb helpers, next to Live's Qt (its RUNPATH $ORIGIN wins over Live's RPATH).
 XCB_LIBS=(libxcb-icccm.so.4 libxcb-image.so.0 libxcb-util.so.1 libxcb-keysyms.so.1 libxcb-render-util.so.0
           libxcb-xinerama.so.0 libxcb-xinput.so.0 libxcb-xkb.so.1)
@@ -297,6 +297,7 @@ ARGC=$#
 while [ $# -gt 0 ]; do
     case $1 in
         --update) UPDATE=1; if [ $# -gt 1 ] && [[ $2 != -* ]]; then UPDATE_DIR=$2; shift; fi; shift ;;
+        --write-uninstaller) UNINSTALLER_DIR=${2:?--write-uninstaller needs a folder}; shift 2 ;; # used by update-12.4.17.sh
         --version) LIVE_MAJOR=${2:?--version needs 12 or 11}; shift 2 ;;
         --prefix) PREFIX=${2:?--prefix needs a folder}; PREFIX_SET=1; shift 2 ;;
         --edition) EDITION=${2:?--edition needs 1 (Suite), 2 (Standard), 3 (Intro) or 4 (Lite)}; shift 2 ;;
@@ -621,6 +622,58 @@ cpu_lacks_avx512() {
     done
     return 1
 }
+# read_recorded: how the installation in PREFIX was made (PORTABLE, CORE, LOADER_LINK, UDEV_RULE, DESKTOP,
+# MIME_XML, for write_uninstaller). The caller declares the OLD_ variables, moved and music.
+read_recorded() {
+    # What the installation recorded in its uninstall.sh (its values are written with %q).
+    if [ -f "$PREFIX/uninstall.sh" ]; then
+        HAD_UNINSTALLER=1
+        while IFS= read -r line; do
+            case $line in
+                PREFIX=* | DESKTOP=* | MIME_XML=* | LOADER_LINK=* | CORE=* | UDEV_RULE=*) eval "OLD_$line" ;;
+            esac
+        done < <(head -n 40 "$PREFIX/uninstall.sh")
+    fi
+    # A folder moved since: the Core Library inside it moved with it.
+    if [ -n "$OLD_PREFIX" ] && [ "$OLD_PREFIX" != "$PREFIX" ]; then
+        moved=$OLD_PREFIX
+        case $OLD_CORE in "$OLD_PREFIX"/*) OLD_CORE=$PREFIX${OLD_CORE#"$OLD_PREFIX"} ;; esac
+        [ ! -f "$OLD_DESKTOP" ] || grep -qF "$PREFIX/push3_opt/" "$OLD_DESKTOP" || OLD_DESKTOP="" OLD_MIME_XML=""
+    fi
+    # Normal or portable: a normal installation has a menu entry that starts it.
+    if [ -n "$OLD_DESKTOP" ]; then PORTABLE=0
+    elif [ $HAD_UNINSTALLER = 1 ] && [ -n "$OLD_PREFIX" ] && [ -d "$PREFIX/live-home" ]; then PORTABLE=1
+    elif grep -qsF "$PREFIX/push3_opt/" "$DATA_HOME/applications/ableton-live-$LIVE_MAJOR.desktop"; then PORTABLE=0
+    elif [ -d "$PREFIX/live-home" ]; then PORTABLE=1
+    else PORTABLE=0; fi
+    # The Core Library: as recorded, else where the installer puts it.
+    CORE=$OLD_CORE
+    if [ -z "$CORE" ] || [ ! -d "$CORE" ]; then
+        if [ -d "$PREFIX/live-home" ]; then music=$PREFIX/live-home/Music
+        else
+            music=$({ sed -n 's/^XDG_MUSIC_DIR=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs" 2>/dev/null || true; } | head -n1 | tr -d '"')
+            music=${music/\$HOME/$HOME}
+            music=${music:-$HOME/Music}
+        fi
+        [ ! -d "$music/Ableton/Live $LIVE_MAJOR Core Library" ] || CORE="$music/Ableton/Live $LIVE_MAJOR Core Library"
+    fi
+    LOADER_LINK=${OLD_LOADER_LINK:-0}
+    UDEV_RULE=${OLD_UDEV_RULE:-0}
+    [ -n "$OLD_UDEV_RULE" ] || ! grep -qs "Ableton Live $LIVE_MAJOR, install.sh" /etc/udev/rules.d/70-ableton-push.rules || UDEV_RULE=1
+    DESKTOP="" MIME_XML=""
+    [ $PORTABLE = 1 ] || { DESKTOP="$DATA_HOME/applications/ableton-live-$LIVE_MAJOR.desktop"; MIME_XML="$DATA_HOME/mime/packages/ableton-live-$LIVE_MAJOR.xml"; }
+}
+# uninstaller_main DIR: writes only DIR's uninstall.sh (for update-12.4.17.sh, whose Live --update does not handle).
+uninstaller_main() {
+    local line moved="" music
+    local OLD_PREFIX="" OLD_DESKTOP="" OLD_MIME_XML="" OLD_LOADER_LINK="" OLD_CORE="" OLD_UDEV_RULE="" HAD_UNINSTALLER=0
+    PREFIX=$(folder_answer "$1")
+    [ -d "$PREFIX/push3_opt/push3" ] || die "no installation of Ableton Live made with this installer in $PREFIX"
+    LIVE_MAJOR=$(live_major_of "$PREFIX")
+    [ -n "$LIVE_MAJOR" ] || die "cannot tell which Live is installed in $PREFIX"
+    read_recorded
+    write_uninstaller
+}
 update_main() {
     local dir=$1 list=() line s old_version old_prefix moved="" music lines
     if [ -z "$dir" ]; then
@@ -667,42 +720,8 @@ $(printf '         %s\n' "${list[@]}")"
         die "could not write to $PREFIX"
     old_version=$(installed_version "$PREFIX")
 
-    # What the installation recorded in its uninstall.sh (its values are written with %q).
     local OLD_PREFIX="" OLD_DESKTOP="" OLD_MIME_XML="" OLD_LOADER_LINK="" OLD_CORE="" OLD_UDEV_RULE="" HAD_UNINSTALLER=0
-    if [ -f "$PREFIX/uninstall.sh" ]; then
-        HAD_UNINSTALLER=1
-        while IFS= read -r line; do
-            case $line in
-                PREFIX=* | DESKTOP=* | MIME_XML=* | LOADER_LINK=* | CORE=* | UDEV_RULE=*) eval "OLD_$line" ;;
-            esac
-        done < <(head -n 40 "$PREFIX/uninstall.sh")
-    fi
-    # A folder moved since: the Core Library inside it moved with it.
-    if [ -n "$OLD_PREFIX" ] && [ "$OLD_PREFIX" != "$PREFIX" ]; then
-        moved=$OLD_PREFIX
-        case $OLD_CORE in "$OLD_PREFIX"/*) OLD_CORE=$PREFIX${OLD_CORE#"$OLD_PREFIX"} ;; esac
-        [ ! -f "$OLD_DESKTOP" ] || grep -qF "$PREFIX/push3_opt/" "$OLD_DESKTOP" || OLD_DESKTOP="" OLD_MIME_XML=""
-    fi
-    # Normal or portable: a normal installation has a menu entry that starts it.
-    if [ -n "$OLD_DESKTOP" ]; then PORTABLE=0
-    elif [ $HAD_UNINSTALLER = 1 ] && [ -n "$OLD_PREFIX" ] && [ -d "$PREFIX/live-home" ]; then PORTABLE=1
-    elif grep -qsF "$PREFIX/push3_opt/" "$DATA_HOME/applications/ableton-live-$LIVE_MAJOR.desktop"; then PORTABLE=0
-    elif [ -d "$PREFIX/live-home" ]; then PORTABLE=1
-    else PORTABLE=0; fi
-    # The Core Library: as recorded, else where the installer puts it.
-    CORE=$OLD_CORE
-    if [ -z "$CORE" ] || [ ! -d "$CORE" ]; then
-        if [ -d "$PREFIX/live-home" ]; then music=$PREFIX/live-home/Music
-        else
-            music=$({ sed -n 's/^XDG_MUSIC_DIR=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs" 2>/dev/null || true; } | head -n1 | tr -d '"')
-            music=${music/\$HOME/$HOME}
-            music=${music:-$HOME/Music}
-        fi
-        [ ! -d "$music/Ableton/Live $LIVE_MAJOR Core Library" ] || CORE="$music/Ableton/Live $LIVE_MAJOR Core Library"
-    fi
-    LOADER_LINK=${OLD_LOADER_LINK:-0}
-    UDEV_RULE=${OLD_UDEV_RULE:-0}
-    [ -n "$OLD_UDEV_RULE" ] || ! grep -qs "Ableton Live $LIVE_MAJOR, install.sh" /etc/udev/rules.d/70-ableton-push.rules || UDEV_RULE=1
+    read_recorded
     # The CPU version it has: the emulator is there for the AVX2 version (portable: both).
     if [ $CPU_CHOICE = auto ]; then
         if [ -f "$PREFIX/shim/libavx512emu.so" ] || cpu_lacks_avx512; then
@@ -713,8 +732,6 @@ $(printf '         %s\n' "${list[@]}")"
     fi
     [ $CPU_CHOICE = avx512 ] || [ -f "$MODS/shim/libavx512emu.so" ] ||
         die "the AVX2 version needs shim/libavx512emu.so next to install.sh (keep the folder as it came)"
-    DESKTOP="" MIME_XML=""
-    [ $PORTABLE = 1 ] || { DESKTOP="$DATA_HOME/applications/ableton-live-$LIVE_MAJOR.desktop"; MIME_XML="$DATA_HOME/mime/packages/ableton-live-$LIVE_MAJOR.xml"; }
     BACKUP=$PREFIX/.update-backup
 
     STEPS=5
@@ -912,7 +929,9 @@ write_uninstaller() {
     echo '#!/usr/bin/env bash'
     echo "# Removes Ableton Live $LIVE_MAJOR, installed by install.sh on $(date +%F): the program,"
     echo '# the Core Library the installer copied, the menu entry and its file types.'
-    echo '# Your User Library, recordings and projects in <Music>/Ableton always stay.'
+    echo '# Your User Library, recordings and projects in <Music>/Ableton always stay'
+    echo '# (portable: in live-home/Music/Ableton in this folder), and so do your own themes and'
+    echo "# Max packages, templates, snippets and styles."
     echo "# Asks whether to delete Live's settings and licence too, and whether to"
     echo '# remove the loader link if the installer made it.'
     echo '#'
@@ -1033,14 +1052,14 @@ PURGE=0
 while [ $# -gt 0 ]; do
     case $1 in
         --purge) PURGE=1; shift ;;
-        -h | --help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h | --help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1 (usage: uninstall.sh [--purge])" ;;
     esac
 done
 # A folder moved or copied since it was installed: this uninstaller works on the folder it
 # is in, and a Core Library inside it moved with it.
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)
-if [ "$here" != "$PREFIX" ] && [ -d "$here/push3_opt" ] && [ -e "$here/.ableton-live-linux" ]; then
+if [ "$here" != "$PREFIX" ] && [ -e "$here/.ableton-live-linux" ]; then
     case $CORE in "$PREFIX"/*) CORE=$here${CORE#"$PREFIX"} ;; esac
     PREFIX=$here
 fi
@@ -1052,7 +1071,8 @@ printf '  Remove from   %s\n\n' "$PREFIX"
 
 step "Checking the installation"
 [ "$(id -u)" != 0 ] || die "run this as your normal user; it asks for sudo only for the loader link"
-[ -d "$PREFIX/push3_opt" ] || die "no Ableton Live $LIVE_MAJOR installation in $PREFIX"
+# The marker without the program: an uninstall that stopped; this one finishes it.
+[ -d "$PREFIX/push3_opt" ] || [ -e "$PREFIX/.ableton-live-linux" ] || die "no Ableton Live $LIVE_MAJOR installation in $PREFIX"
 [ "$PREFIX" != / ] || die "refusing to work on /"
 case $(realpath -m -- "$HOME")/ in "$PREFIX"/*) die "refusing: $PREFIX is your home folder or contains it" ;; esac
 for p in /proc/[0-9]*; do
@@ -1071,6 +1091,9 @@ own_only() {
     DATA="$DATA_HOME/Ableton/Live $v"
     MAX=("$CONFIG_HOME/Cycling '74/$max" "$DATA_HOME/$max")
     for f in "" -shm -wal; do MAX+=("$DATA_HOME/Ableton/Live Database/$db$f"); done
+    [ "$max" != "Max 9" ] || for f in "$CONFIG_HOME/Ableton/Live 12."* "$DATA_HOME/Ableton/Live 12."*; do # 12.4.17 too
+        case $f in "$CONFIG" | "$DATA" | *'*') ;; *) MAX+=("$f") ;; esac
+    done
 }
 if [ "${LIVE_MAJOR:-12}" = 11 ]; then
     own_only 11.3.43 Live-files-53.db "Max 8"
@@ -1081,19 +1104,64 @@ else
     DATA="$DATA_HOME/Ableton"
     MAX=("$CONFIG_HOME/Cycling '74" "$DATA_HOME/Max 9") # Max for Live's
 fi
+LIVE_HOME=""
 if [ -d "$PREFIX/live-home" ]; then
-    SETTINGS="$PREFIX/live-home (settings, licence, User Library)"
-    CONFIG="" DATA="" MAX=() # all inside live-home
+    # Portable: Live's home is in the install folder. Only what Live itself keeps there is
+    # deleted, by name: the User Library, recordings, projects, plug-ins and anything else stay.
+    LIVE_HOME=$PREFIX/live-home
+    CONFIG="$LIVE_HOME/.config/Ableton"
+    DATA="$LIVE_HOME/.local/share/Ableton"
+    MAX=("$LIVE_HOME/.config/Cycling '74" "$LIVE_HOME/.local/share/Max 8" "$LIVE_HOME/.local/share/Max 9"
+         "$LIVE_HOME/.config/pulse" "$LIVE_HOME/.cache")
+    # A folder in it linked to one outside (the real ~/.config, for example) is not this installation's.
+    in_live_home() { case $(realpath -m -- "$(dirname "$1")")/ in "$(realpath -m -- "$LIVE_HOME")"/*) return 0 ;; esac; return 1; }
+    in_live_home "$CONFIG" || CONFIG=""
+    in_live_home "$DATA" || DATA=""
+    kept=()
+    for f in "${MAX[@]}"; do ! in_live_home "$f" || kept+=("$f"); done
+    MAX=("${kept[@]}")
+    case $CORE in "$LIVE_HOME"/*) in_live_home "$CORE" || CORE="" ;; esac
+    SETTINGS="${LIVE_HOME/#"$HOME"/\~} (settings, licence, file database, Max for Live's settings)"
 else
     SETTINGS="${CONFIG/#"$HOME"/\~} and ${DATA/#"$HOME"/\~} (settings, licence, file database, Max for Live's settings)"
 fi
+# In these folders are also things the user made: themes, and Max packages, templates, snippets
+# and styles. KEEP: those of the folders that hold files Live and Max did not make themselves.
+config=$CONFIG_HOME data=$DATA_HOME
+[ -z "$LIVE_HOME" ] || config=$LIVE_HOME/.config data=$LIVE_HOME/.local/share
+KEEP=()
+for f in "$data/Ableton/Themes" "$data/Max 8" "$data/Max 9" "$config/Cycling '74/Max 8/Packages" "$config/Cycling '74/Max 9/Packages"; do
+    [ -z "$(find "$f" ! -type d ! -path '*/Collections/Plug-ins.maxcoll' ! -path '*/Collections/Sample Collection.maxcoll' \
+        ! -path '*/Packages/RNBO/object-cache.json' -print -quit 2>/dev/null)" ] || KEEP+=("$f")
+done
+# prune PATH: adds to GONE what of PATH is deleted: all of it, or all but the folders in KEEP.
+# A link stays, with what it points to: the user keeps that folder somewhere else (LINKED).
+GONE=() LINKED=()
+prune() {
+    local k child
+    [ ! -L "$1" ] || { LINKED+=("$1"); return 0; }
+    for k in "${KEEP[@]}"; do
+        [ "$1" != "$k" ] || return 0
+        case $k in
+            "$1"/*)
+                while IFS= read -r -d '' child; do prune "$child"; done < <(find "$1" -mindepth 1 -maxdepth 1 -print0)
+                return 0
+                ;;
+        esac
+    done
+    GONE+=("$1")
+}
 ok "$(human "$(size_of "$PREFIX")") in ${PREFIX/#"$HOME"/\~}"
 
 # Both questions first, so the rest runs without stopping.
 [ $TTY = 0 ] || printf '\e[?25h'
 if [ $PURGE = 0 ]; then
     note "Live's settings and licence: $SETTINGS"
-    if ask "Delete them too? [y/N]" n; then PURGE=1; fi
+    note "Your User Library, recordings, projects, own themes and Max packages stay either way."
+    for f in "$config/Ableton/Live "*/CrashRecoveryInfo.cfg; do
+        [ ! -e "$f" ] || { note "Live did not close normally last time. The recovery data of a Live Set not saved then is deleted with the settings."; break; }
+    done
+    if ask "Delete the settings and licence too? [y/N]" n; then PURGE=1; fi
 fi
 UNLINK=0
 if [ "$LOADER_LINK" = 1 ] && [ "$(readlink /lib/ld-linux-x86-64.so.2 2>/dev/null)" = /lib64/ld-linux-x86-64.so.2 ]; then
@@ -1115,7 +1183,12 @@ trap 'exit 129' HUP # the terminal window closed
 # --- removing ---------------------------------------------------------------------
 step "Removing the Core Library"
 case $CORE in
-    "$PREFIX"/*) ok "inside the install folder" ;;
+    "$PREFIX"/live-home/*" Core Library" | "") remove_core=1 ;;
+    "$PREFIX"/*) remove_core=0 ;; # goes with the program
+    *) remove_core=1 ;;
+esac
+case $remove_core in
+    0) ok "inside the install folder" ;;
     *)
         if [ -d "$CORE" ]; then
             freed=$(size_of "$CORE")
@@ -1132,7 +1205,8 @@ step "Removing the menu entry and file types"
 [ ! -x "$PREFIX/tools/kwin-plugin-rule.sh" ] || "$PREFIX/tools/kwin-plugin-rule.sh" --remove >/dev/null 2>&1 || true
 [ -z "$DESKTOP" ] || rm -f "$DESKTOP" "$MIME_XML"
 command -v update-mime-database >/dev/null && update-mime-database "$DATA_HOME/mime" >/dev/null 2>&1 || true
-command -v update-desktop-database >/dev/null && update-desktop-database "$(dirname "$DESKTOP")" >/dev/null 2>&1 || true
+# (no menu entry in a portable installation: without the check this would write into the current folder)
+[ -z "$DESKTOP" ] || { command -v update-desktop-database >/dev/null && update-desktop-database "$(dirname "$DESKTOP")" >/dev/null 2>&1; } || true
 sed -i "/^x-scheme-handler\/ableton=ableton-live-$LIVE_MAJOR\\.desktop;\\{0,1\\}\$/d" "$CONFIG_HOME/mimeapps.list" 2>/dev/null || true
 # The launcher's own handler for ableton:// links (tools/linkhandler.h), when it starts this install.
 LINKS="$DATA_HOME/applications/ableton-live-$LIVE_MAJOR-links.desktop"
@@ -1147,15 +1221,12 @@ ok ".als and .alp files, ableton:// links"
 
 step "Removing the program"
 freed=$(size_of "$PREFIX")
-if [ $PURGE = 1 ]; then
-    mapfile -d '' parts < <(find "$PREFIX" -mindepth 1 -maxdepth 1 -print0)
-else
-    # An isolated home from an older installation (live-home/) is Live data: kept.
-    mapfile -d '' parts < <(find "$PREFIX" -mindepth 1 -maxdepth 1 ! -name live-home -print0)
-fi
+# live-home/ (portable, or from an older installation) holds the user's own files: never deleted whole.
+mapfile -d '' parts < <(find "$PREFIX" -mindepth 1 -maxdepth 1 ! -name live-home -print0)
 # Only what the installer put there: anything else in the folder stays.
 own=() others=()
 for part in "${parts[@]}"; do
+    case ${part##*/} in uninstall.sh | .ableton-live-linux) continue ;; esac # last, so that this can be run again if it stops
     if own_entry "${part##*/}"; then own+=("$part"); else others+=("${part##*/}"); fi
 done
 remove "${own[@]}" || die "could not delete the program in $PREFIX"
@@ -1164,20 +1235,19 @@ real_prefix=$(readlink -f "$PREFIX" 2>/dev/null || echo "$PREFIX")
 for link in "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/ableton-live-*; do
     [ -L "$link" ] && [ "$(readlink "$link")" = "$real_prefix" ] && rm -f "$link"
 done
-rmdir "$PREFIX" 2>/dev/null || true
 ok "$(human "$((freed - $(size_of "$PREFIX")))")"
 [ ${#others[@]} -eq 0 ] || note "Kept what the installer did not put in $PREFIX: ${others[*]:0:5}$([ ${#others[@]} -le 5 ] || echo ' ...')"
 
 step "Live's settings, licence, the program loader link and the Push rule"
 done_what=()
 if [ $PURGE = 1 ]; then
-    if [ -n "$CONFIG" ]; then
-        freed=$(size_of "$CONFIG" "$DATA" "${MAX[@]}")
-        remove "$CONFIG" "$DATA" "${MAX[@]}" || die "could not delete Live's settings"
-        done_what+=("settings and licence deleted ($(human "$freed"))")
-    else
-        done_what+=("settings and licence deleted")
-    fi
+    for f in "$CONFIG" "$DATA" "${MAX[@]}"; do [ -z "$f" ] || prune "$f"; done
+    freed=$(size_of "${GONE[@]}")
+    remove "${GONE[@]}" || die "could not delete Live's settings"
+    done_what+=("settings and licence deleted ($(human "$freed"))")
+    # Folders that are empty now (rmdir leaves all others).
+    [ -z "$LIVE_HOME" ] || rmdir "$LIVE_HOME/.config" "$LIVE_HOME/.local/share" "$LIVE_HOME/.local" "$LIVE_HOME/.vst3" \
+        "$LIVE_HOME/Desktop" "$LIVE_HOME/Music/Ableton" "$LIVE_HOME/Music" "$LIVE_HOME" 2>/dev/null || true
 else
     done_what+=("settings and licence kept")
 fi
@@ -1198,13 +1268,22 @@ if [ $UNRULE = 1 ]; then
         note "The rule stays; remove it later with: sudo rm $PUSH_RULE"
     fi
 fi
+rm -f "$PREFIX/uninstall.sh" "$PREFIX/.ableton-live-linux"
+rmdir "$PREFIX" 2>/dev/null || true
 ok "$(IFS=,; echo "${done_what[*]}" | sed 's/,/, /g')"
 
 printf '\n%s%sDone.%s Ableton Live %s is uninstalled.\n' "$GREEN" "$BOLD" "$RESET" "$LIVE_MAJOR"
-[ ! -d "$PREFIX/live-home" ] || printf 'Your Live data stays in %s\n' "$PREFIX/live-home"
+if [ -d "$PREFIX/live-home" ]; then
+    if [ $PURGE = 1 ]; then printf 'Your User Library, recordings and projects stay in %s\n' "$PREFIX/live-home"
+    else printf 'Your User Library, recordings, projects, settings and licence stay in %s\n' "$PREFIX/live-home"; fi
+fi
+if [ $PURGE = 1 ]; then
+    for f in "${KEEP[@]}"; do printf 'Your own files stay in %s\n' "$f"; done
+    for f in "${LINKED[@]}"; do printf 'Not deleted, because it is a link to another folder: %s\n' "$f"; done
+fi
 LIBRARY=$(dirname "$CORE")
 case $LIBRARY in
-    "$PREFIX"/*) ;;
+    "$PREFIX"/* | .) ;;
     *) [ ! -d "$LIBRARY" ] || printf 'Your User Library, recordings and projects stay in %s\n' "$LIBRARY" ;;
 esac
 EOF
@@ -1215,6 +1294,10 @@ mv "$PREFIX/uninstall.sh.part" "$PREFIX/uninstall.sh"
 }
 
 # --- update, or what to do -------------------------------------------------------------
+if [ -n "$UNINSTALLER_DIR" ]; then
+    uninstaller_main "$UNINSTALLER_DIR"
+    exit 0
+fi
 if [ $UPDATE = 1 ]; then
     update_main "$UPDATE_DIR"
     exit 0
