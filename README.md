@@ -18,56 +18,16 @@ You can join the Discord server for discussions (our project is in channel #nati
 
 <br>
 
-## New in the last update
-
-**Live 11**
-- The installer now also sets up **Live 11.3.43** (from the Push 3 recovery image 1.2.23 and the Live 11.3.43 Suite installer), side by side with Live 12. Each version has its own install folder, menu entry and launcher. Live 12 stays the default.
-- One shim serves both versions: it recognises the Live build and uses that build's addresses. A fix not ported to Live 11 stays off there.
-- On Live 11: its own menu bar styled like Live 12's, window size and zoom, pointer and cursor fixes, VST3 plug-ins with editor windows, and JACK.
-- Live 11's installer is a WiX bundle and needs `cabextract` and `python3`.
-
-**CPUs without AVX-512**
-- On CPUs with AVX2 but without AVX-512 (Intel Core 4th gen and newer, AMD Ryzen 1000 and newer), Live runs through the bundled AVX-512 emulator (`shim/libavx512emu.so`). It translates Live's AVX-512 instructions to AVX2 in memory, so Live's files stay unchanged. Expect somewhat more CPU use (about 14 % on the Live 12 demo Set).
-- CPUs with only part of the AVX-512 Live needs (Intel Skylake-X, Cascade Lake, Cooper Lake, Xeon W) use the emulator too. Live is shown no AVX-512 there, and all of its AVX-512 code is translated at start (about 3 s longer start).
-- The installer checks the CPU and picks the version. `--cpu avx512` or `--cpu avx2` chooses it yourself; `LIVE_AVX512EMU=0` turns the emulator off and `=1` forces it on.
-
-**Installer**
-- No options needed: it asks for the Live version (12 or 11), a normal or portable installation, and the install folder. Each has a default you take with Enter. It shows your choices before it starts.
-- **Portable version**: program, settings, licence and libraries all in one folder that you can move or copy, also to another computer.
-- It refuses a folder with other files in it, your home folder and system folders, and it does not mix the two Live versions in one folder.
-- The uninstaller deletes only what the installer put there. Uninstallers from older installers deleted everything in the install folder: run `install.sh` again before you uninstall to get the new one.
-- `.auz` offline authorization files open in Live.
-
-**Audio**
-- Settings > Audio > Driver Type offers **PipeWire** (default, shares the sound card with the desktop), **ALSA** (exclusive use of the card, lowest latency) and **JACK**. Each type keeps its own devices.
-- Fixed: System Default failing when the desktop has no default input; a mono microphone making Live's output mono.
-- New variables: `LIVE_AUDIO_THREADS`, `LIVE_ALSA_PERIODS`, `LIVE_ALSA_MINRING`, `LIVE_JACK_CONNECT`, `LIVE_JACK_INPUTS`, `LIVE_JACK_OUTPUTS`, `LIVE_AUDIO_DRIVERS=0`.
-- `LIVE_JACK_OUTPUTS` / `LIVE_JACK_INPUTS` count from the start: a card with more than 2 channels (e.g. RME RayDAT) shows them all without switching the driver type away and back.
-
-**Push, Max for Live, themes**
-- Push 2 and Push 3 run through the Push 3 companion program, as on a standalone Push 3. The installer offers a udev rule for USB access. Not tested here (no Push hardware).
-- Max for Live device interfaces are hidden in Clip view and over a collapsed detail area, and placed and scaled correctly at desktop scales other than 100 %. `LIVE_MAX_VIEWS=0` turns this off.
-- Your own themes: put `.ask` files into `~/.local/share/Ableton/Themes/Live 12/` (Live 11: `Themes/Live 11/`) and restart Live.
-- MP3 and M4A (AAC, HE-AAC, ALAC) files load into Max for Live devices and Max objects (Granulator III, `buffer~`, `polybuffer~`, `sfplay~`), decoded with Live's own FFmpeg. `LIVE_MAX_MP3=0` turns it off.
-- A Max object that reports an error (for example `sfplay~` with a file it cannot open) no longer crashes Live; the message goes to the Max window. `LIVE_MAX_ERRORS=0` turns it off.
-
-**Fixes**
-- Instruments, Audio Effects, MIDI Effects, Modulators and Max for Live were empty in the browser with the default install folder (Live skips paths with a hidden folder such as `.local`).
-- Live's display stood still while a file dialog was open.
-- After a crash, Live could start as a second instance ("Can't access file database", no New Folder or Delete in the browser).
-- Export Audio of many or long tracks failed with "No space left on device": its temporary files now go to `~/.cache/Ableton/Temp` on disk instead of RAM (`LIVE_TEMP_DIR` chooses another folder).
-- Live crashed at start when `XDG_CONFIG_HOME`, `XDG_DATA_HOME` or `XDG_CACHE_HOME` was set but empty.
-- The portable version keeps its data in its own folder, also when `XDG_*_HOME` variables are set in your session.
-- With two screens of different sizes (a laptop and a larger monitor), drop-down menus low on the larger screen opened as a small empty box or not at all, and the window could not be dragged taller than the smaller screen. Tested on Cinnamon, GNOME (X11 and Wayland) and KDE Plasma (Wayland), at 100 % and 125 %.
+## What's new
+See the [releases](https://github.com/velkajelka/linux-native-ableton/releases) for what is new in each version.
 
 <br>
 
 ## Requirements
+- A CPU with AVX2 (Intel Core 4th gen, AMD Ryzen 1000 or newer). Without AVX-512, Live runs through the built-in emulator and uses somewhat more CPU.
 - An x86-64 PC with PipeWire, and glibc 2.35 or newer (Ubuntu 22.04, Mint 21, Debian 12, Fedora 36 or newer).
 - An X11 session or Xwayland. Every mainstream desktop has one; Live runs as an X11 program.
 - About 25 GB of free space while installing, and about 7 GB after (4.5 GB program, 2.1 GB Core Library).
-
-<br>
 
 ### Install the tools the installer needs with one command:
 
@@ -104,7 +64,7 @@ The commands cover Live 12 and Live 11 (`cabextract` and `python3` are only for 
    - the Windows installer of Live 12.4.17 Suite (ableton_live_suite_12.4.17_64.zip)
 
    If you want to update to 12.4.17 (latest version), you also need:
-   - Push 3 update file 2.4.17 (update.swu)
+   - Push 3 update file 2.4.17 (update.swu). See how to [update](#update) here.
 
    To install Live 11:
 
@@ -142,15 +102,52 @@ Run `install.sh` again. It continues after the last finished step ("done by an e
 
 <br>
 
+## Update
+Your settings, licence, Sets and libraries stay.
+
+1. Quit Live.
+2. Get the newest version of this project. In the folder you cloned:
+
+   ```sh
+   git pull
+   ```
+
+   Or without git, download "Source code" from the [latest release](https://github.com/velkajelka/linux-native-ableton/releases/latest) and unpack it.
+3. If you have Live 11 or Live 12.4.7, run `install.sh`. It finds your installation and offers to update it:
+
+   ```sh
+   ./install.sh
+   ```
+
+   To stay on that Live version, stop here.
+4. If you want to update to Live 12.4.17, or you already have 12.4.17, run `update-12.4.17.sh`:
+
+   ```sh
+   ./update-12.4.17.sh
+   ```
+
+   If you are coming from Live 12.4.7 or 12.4.16, first put these next to the script:
+   - Push 3 update file 2.4.17 (update.swu)
+   - the Push 3 recovery image 2.4.7 (Push3-RecoveryImage-2.4.7.zip), only if the script asks for it
+
+Step 4 needs about 9 GB of free space, or about 12 GB with the recovery image. You can delete the files afterwards. To go back to Live 12.4.7, run `./update-12.4.17.sh --rollback`.
+
+If you installed Live before 2026.11.19, update before you uninstall. The old uninstaller deletes everything in the install folder, including your own files.
+
+<br>
+
 ## Uninstall
+It removes the program, the Core Library and the menu entry. Your User Library, recordings and projects in `<Music>/Ableton` stay. It asks whether to delete Live's settings and licence too (default: keep them).
+
+Quit Live and run `uninstall.sh` from the install folder:
 
 ```sh
 ~/.local/share/ableton-live-12/uninstall.sh
 ```
 
-It removes the program, the Core Library and the menu entry. Your User Library, recordings and projects in `<Music>/Ableton` always stay.
+**Portable version:** run `uninstall.sh` in your portable folder. Your settings, licence, libraries, recordings and projects are all in its `live-home` folder, which stays by default.
 
-It asks whether to delete Live's settings and licence too (default: keep them). `--purge` deletes them without asking. It also asks whether to remove the loader link, if the installer made it. It refuses while Live is running.
+> **Warning:** in the portable version, answering yes to deleting the settings and license deletes all of `live-home`, **including your recordings and projects**. `--purge` does the same without asking. Copy what you want to keep first.
 
 <br>
 
@@ -174,6 +171,8 @@ Live behaves like any Linux program and uses your home folder, the same places i
 
 Live finds plug-ins in the usual folders (`~/.vst3`, `/usr/lib/vst3`, `/usr/local/lib/vst3`). Plug-ins keep their own settings and licences, shared with other programs. Windows plug-ins work through yabridge.
 
+On a portable installation, if you want to use plug-ins from the normal `~/.vst3`, set it in `Settings > Plug-Ins > VST3 Plug-In Custom Folder` and turn on `Use VST3 Plug-In Custom Folder`. The default folder for VST3 plugins is `live-home/.vst3`otherwise.
+
 <br>
 
 ## Troubleshooting
@@ -184,8 +183,6 @@ Live finds plug-ins in the usual folders (`~/.vst3`, `/usr/lib/vst3`, `/usr/loca
 | "The audio engine is off" | Without `pipewire-alsa`, Live cannot share the sound card with the desktop. Install `pipewire-alsa` (see [Requirements](#requirements)), then restart Live. |
 | The installer refuses the install folder | The path has a space or a quote. Live registers itself at every start through a command that does not quote its folder, so such a path gives an error dialog at each start. Choose another `--prefix`. |
 | `innoextract` errors such as "Unexpected setup data version: 6.4.0.1" | Your system's innoextract is 1.9 or older. The installer uses its bundled copy first; check `install.log` for its messages. |
-| `xdg-mime: ... qtpaths: command not found` in the terminal (Fedora) | Harmless. |
-| Saving and exporting are deactivated | Live is not authorized yet. Authorize it with your Ableton account. |
 
 <br>
 
@@ -212,7 +209,7 @@ Live 12.4.7's Suite installer is made with Inno Setup 6.4. innoextract 1.9, the 
 
 `tools/bundled/innoextract` is built from innoextract commit `6e9e34e`. Boost and libstdc++ are linked statically, and it needs glibc 2.35 or newer. If the bundled copy fails, the installer tries the system's innoextract. Fedora and openSUSE name the bzip2 library `libbz2.so.1`; the installer links it under the name innoextract expects, inside its work folder only.
 
-## Third-party licences
+### Third-party licences:
 
 - innoextract: zlib licence, see `tools/bundled/LICENSE.innoextract`.
 - xkbcommon: MIT licence.
