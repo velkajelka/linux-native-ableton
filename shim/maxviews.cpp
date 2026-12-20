@@ -48,6 +48,16 @@
 // Live's own X connection (0x8195548 -> object, Display * at +0x20, as
 // place-view loads it at 0x1ba064e).
 //
+// Live's platform-view code creates a host already shown: XCreateWindow, then
+// XMapWindow, XMoveResizeWindow and XMapWindow again, all with the rect in
+// Live's units (12.4.17 0x20674c0, 12.4.7 0x2001830, Live 11 0x1b9fd20; the
+// only other X calls on hosts are place-view's). Until place-view places it, a
+// host sat at 4/5 of its place and size at 125 %: on a track switch every host
+// flashed there for a few frames, and a host Live never placed (scrolled out of
+// the chain) stayed there, over the mixer, or past the chain's right edge. So a
+// host Live's own code creates (any child window it creates; the plug-in editors
+// it creates are top-level) is kept unmapped until place-view maps it.
+//
 // Every Live address is checked against its expected bytes first; on another
 // build nothing here is active. LIVE_MAX_VIEWS=0 turns all of it off.
 #include "livebuild.h"
@@ -57,6 +67,7 @@
 #include <X11/Xlib.h>
 #include <dlfcn.h>
 #include <link.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -112,6 +123,8 @@ Window lastContent;
 QHash<Window, Placed> placed;    // host and content windows, as Live last placed them
 QHash<Window, Display *> mapped; // hosts Live mapped
 QHash<Window, Display *> hidden; // hosts unmapped here
+QHash<Window, Display *> unplaced; // hosts Live created, kept unmapped until place-view places them
+uintptr_t codeStart, codeEnd;     // Live's own code (the main executable's executable segments)
 double ratio = 1.0;              // pixels per Live unit applied to the placements
 double passRatio = 0;            // the scale the last pass saw (0: none yet)
 float juceScale = 0;             // the Max runtime's scale as set here (0: not yet)
@@ -121,6 +134,12 @@ bool fromPlaceView(void *ret)
 {
     const uintptr_t r = reinterpret_cast<uintptr_t>(ret);
     return active && r >= base + kPlaceView && r < base + kPlaceViewEnd;
+}
+
+bool fromLiveCode(void *ret)
+{
+    const uintptr_t r = reinterpret_cast<uintptr_t>(ret);
+    return active && r >= codeStart && r < codeEnd;
 }
 
 double currentRatio()
@@ -269,6 +288,19 @@ __attribute__((constructor)) void installMaxViews()
     if (off && !strcmp(off, "0"))
         return;
     dl_iterate_phdr([](dl_phdr_info *info, size_t, void *out) { *static_cast<uintptr_t *>(out) = info->dlpi_addr; return 1; }, &base);
+    dl_iterate_phdr(
+        [](dl_phdr_info *info, size_t, void *) {
+            for (int i = 0; i < info->dlpi_phnum; ++i) {
+                const ElfW(Phdr) &ph = info->dlpi_phdr[i];
+                if (ph.p_type != PT_LOAD || !(ph.p_flags & PF_X))
+                    continue;
+                const uintptr_t start = info->dlpi_addr + ph.p_vaddr, end = start + ph.p_memsz;
+                codeStart = codeStart ? std::min(codeStart, start) : start;
+                codeEnd = std::max(codeEnd, end);
+            }
+            return 1; // the main executable only
+        },
+        nullptr);
     const unsigned char *placeViewPrologue = kPlaceViewPrologue, *viewPassPrologue = kViewPassPrologue,
                         *visibleRectPrologue = kVisibleRectPrologue;
     size_t placeViewLen = sizeof kPlaceViewPrologue, viewPassLen = sizeof kViewPassPrologue,
@@ -323,10 +355,29 @@ bool maxViewMoveResize(Display *dpy, Window w, int &x, int &y, unsigned &width, 
     return true;
 }
 
+// From pluginclose.cpp's XCreateWindow: a child window Live's own code creates is
+// a platform-view host (see the header).
+void maxViewCreated(Display *dpy, Window w, Window parent, void *ret)
+{
+    if (!w || parent == DefaultRootWindow(dpy) || !fromLiveCode(ret))
+        return;
+    unplaced.insert(w, dpy);
+    menufixTrace("maxviews: host 0x%x kept hidden until placed\n", int(w));
+}
+
+// From pluginclose.cpp's XMapWindow: true when the map is to be skipped (a host
+// Live shows before place-view has placed it).
+bool maxViewMapHeld(Window w, void *ret)
+{
+    return unplaced.contains(w) && !fromPlaceView(ret);
+}
+
 void maxViewMapped(Display *dpy, Window w, void *ret)
 {
     if (!fromPlaceView(ret))
         return;
+    if (unplaced.remove(w))
+        menufixTrace("maxviews: host 0x%x placed, shown\n", int(w));
     hidden.remove(w);
     mapped.insert(w, dpy);
     // The content window placed just before belongs to this host.
@@ -354,4 +405,5 @@ void maxViewForget(Window w)
             it = it->host == w ? placed.erase(it) : std::next(it);
     mapped.remove(w);
     hidden.remove(w);
+    unplaced.remove(w);
 }

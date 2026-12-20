@@ -10,10 +10,11 @@ g++ -O2 -fPIC -shared -std=c++17 $SHIM_CXXFLAGS $(pkg-config --cflags Qt5Widgets
 gcc -O2 -fPIC -shared swupdate-stub.c -o "$(dirname "${1:-libmenufix.so}")/libswupdate.so.0.1" -Wl,-soname,libswupdate.so.0.1
 # libpathfix.so (pathfix.c): plain C, libc only; the launcher preloads it when the install path has a hidden folder.
 gcc -O2 -fPIC -shared pathfix.c -o "$(dirname "${1:-libmenufix.so}")/libpathfix.so" -ldl
-# libpackmeta.so (packmeta.cpp, packmeta-preload.cpp): libc only, no C++ runtime (gcc links it); the launcher
+# libpackmeta.so (packmeta.cpp, packmeta-preload.cpp, indexwatch.cpp): libc only, no C++ runtime (gcc links it); the launcher
 # preloads it, and Live's helpers keep it (the file indexer reads the packs' Metadata.cfg).
 g++ -O2 -fPIC -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics -c packmeta.cpp -o "${TMPDIR:-/tmp}/packmeta.$$.o"
 g++ -O2 -fPIC -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics -c packmeta-preload.cpp -o "${TMPDIR:-/tmp}/packmeta-preload.$$.o"
-gcc -shared "${TMPDIR:-/tmp}/packmeta.$$.o" "${TMPDIR:-/tmp}/packmeta-preload.$$.o" -o "$(dirname "${1:-libmenufix.so}")/libpackmeta.so" \
+g++ -O2 -fPIC -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics -c indexwatch.cpp -o "${TMPDIR:-/tmp}/indexwatch.$$.o"
+gcc -shared "${TMPDIR:-/tmp}/packmeta.$$.o" "${TMPDIR:-/tmp}/packmeta-preload.$$.o" "${TMPDIR:-/tmp}/indexwatch.$$.o" -o "$(dirname "${1:-libmenufix.so}")/libpackmeta.so" \
     -Wl,-soname,libpackmeta.so -Wl,--version-script=packmeta.map -Wl,-z,defs -ldl
-rm -f "${TMPDIR:-/tmp}/packmeta.$$.o" "${TMPDIR:-/tmp}/packmeta-preload.$$.o"
+rm -f "${TMPDIR:-/tmp}/packmeta.$$.o" "${TMPDIR:-/tmp}/packmeta-preload.$$.o" "${TMPDIR:-/tmp}/indexwatch.$$.o"

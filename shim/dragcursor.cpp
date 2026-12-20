@@ -59,6 +59,18 @@
 // Xcursor.size (read from the root window's resources, which libXcursor reads
 // only once) when that changed since Live loaded the cursor.
 //
+// Plug-in editor windows. Most plug-ins set no cursor of their own for the
+// plain arrow (JUCE plug-ins set None), and Live sets none on the editor
+// window it embeds them in, so over a plug-in X showed the root window's
+// cursor: whatever size the desktop gave it when it started, not Live's.
+// With a desktop that keeps it at 2x (48 px), the arrow over Spectral Dede
+// was larger than Live's at 100 % and smaller at 250 %. Each editor window
+// (pluginclose.cpp, Live 11: vst3window11.cpp) now gets Live's own arrow
+// (top_left_arrow) at the current Xcursor.size, set again when that size
+// changes (checked on XDefineCursor calls from the thread that made the
+// editors, Live's). Cursors a plug-in sets itself stay as they were.
+// LIVE_PLUGIN_CURSOR=0 turns this off.
+//
 // Hidden cursor during value drags. Live hides the cursor for a drag by
 // setting a blank cursor (its only XCreatePixmapCursor call, 0x1fe4e16) on
 // its windows; Windows Live uses ShowCursor, a counter that cursor shapes do
@@ -83,6 +95,7 @@
 #include <QSet>
 #include <QWidget>
 #include <X11/Xcursor/Xcursor.h>
+#include <X11/cursorfont.h>
 #include <X11/Xlib.h>
 #include <algorithm>
 #include <cmath>
@@ -93,6 +106,7 @@
 #include <dlfcn.h>
 #include <elf.h>
 #include <link.h>
+#include <pthread.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -417,7 +431,79 @@ uintptr_t mainExecutableBase()
     return b;
 }
 
+using DefineCursorFn = int (*)(Display *, Window, Cursor);
+DefineCursorFn realDefineCursor()
+{
+    static auto real = reinterpret_cast<DefineCursorFn>(nextSymbol("XDefineCursor", nullptr));
+    return real;
+}
+
+// Plug-in editor windows and the arrow each has now (see the header).
+struct EditorCursor {
+    Display *dpy = nullptr;
+    int size = 0; // the Xcursor size of its arrow, 0 before it has one
+};
+QHash<Window, EditorCursor> editorCursors;
+QHash<QPair<Display *, int>, Cursor> editorArrows; // (connection, size) -> Live's arrow
+pthread_t editorThread;                            // the thread that makes and uses the editors
+
+bool editorCursorsOff()
+{
+    static const bool off = [] {
+        const char *v = getenv("LIVE_PLUGIN_CURSOR");
+        return v && !strcmp(v, "0");
+    }();
+    return off;
+}
+
+void setEditorCursor(Window w, EditorCursor &editor, int size)
+{
+    Cursor &arrow = editorArrows[qMakePair(editor.dpy, size)];
+    if (!arrow) {
+        CursorSource source;
+        source.shape = XC_top_left_arrow;
+        arrow = loadCursor(editor.dpy, source, size);
+    }
+    if (!arrow)
+        return;
+    realDefineCursor()(editor.dpy, w, arrow);
+    editor.size = size;
+}
+
+// After a change of the Xcursor size: the editors' arrows at the new one.
+void refreshEditorCursors()
+{
+    if (editorCursors.isEmpty() || !pthread_equal(pthread_self(), editorThread))
+        return;
+    for (auto it = editorCursors.begin(); it != editorCursors.end(); ++it) {
+        const int size = cursorSize(it->dpy);
+        if (size == it->size)
+            continue;
+        setEditorCursor(it.key(), *it, size);
+        XFlush(it->dpy);
+        menufixTrace("plugincursor: editor 0x%x arrow now at size %d\n", int(it.key()), size);
+    }
+}
+
 } // namespace
+
+// A plug-in editor window Live (or vst3window11.cpp) created on `dpy`.
+void editorCursorAdd(Display *dpy, Window w)
+{
+    if (editorCursorsOff() || !dpy || !w)
+        return;
+    editorThread = pthread_self();
+    EditorCursor &editor = editorCursors[w];
+    editor.dpy = dpy;
+    editor.size = 0;
+    setEditorCursor(w, editor, cursorSize(dpy));
+    menufixTrace("plugincursor: editor 0x%x arrow at size %d\n", int(w), editor.size);
+}
+
+void editorCursorForget(Window w)
+{
+    editorCursors.remove(w);
+}
 
 extern "C" Cursor XcursorFilenameLoadCursor(Display *dpy, const char *file)
 {
@@ -479,7 +565,8 @@ extern "C" Cursor XCreatePixmapCursor(Display *dpy, Pixmap source, Pixmap mask, 
 
 extern "C" int XDefineCursor(Display *dpy, Window window, Cursor cursor)
 {
-    static auto real = reinterpret_cast<int (*)(Display *, Window, Cursor)>(nextSymbol("XDefineCursor", nullptr));
+    const DefineCursorFn real = realDefineCursor();
+    refreshEditorCursors();
     liveCursor = cursor;
     if (cursor && cursor == blankCursor)
         liveHidden = true;

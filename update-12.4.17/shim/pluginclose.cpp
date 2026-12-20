@@ -74,6 +74,10 @@ void liveOwnPluginWindow(Display *dpy, Window editor); // window.cpp
 void editorShown(Display *dpy, Window editor);         // window.cpp
 void editorKeysEvent(Display *dpy, const XEvent &ev);  // window.cpp
 void editorKeysForget(Window editor);                  // window.cpp
+void editorCursorAdd(Display *dpy, Window editor);     // dragcursor.cpp
+void editorCursorForget(Window editor);                // dragcursor.cpp
+void rescalePluginView(void *view);                    // vst3runloop.cpp
+bool editorHostsBridge(Display *dpy, Window editor);   // window.cpp
 
 // VST3 IPlugView (pluginterfaces/gui/iplugview.h), only what is called here.
 // Not in the anonymous namespace: GCC would then know that nothing in this
@@ -221,6 +225,23 @@ void pluginViewCreated(void *view)
     createdView = static_cast<IPlugView *>(view);
 }
 
+// The desktop scale changed (scalechange.cpp): every open editor's view gets
+// the new scale (vst3runloop.cpp), except a bridged one (window.cpp).
+void pluginEditorsRescale()
+{
+    const QList<Window> open = editors.keys(); // a plug-in may resize (and so touch editors) in the call
+    for (Window w : open) {
+        const auto it = editors.constFind(w);
+        if (it == editors.cend() || !it->view)
+            continue;
+        if (editorHostsBridge(it->dpy, w)) {
+            menufixTrace("pluginscale: editor 0x%x is bridged, scale left as it is\n", int(w));
+            continue;
+        }
+        rescalePluginView(it->view);
+    }
+}
+
 void installPluginCloseHook()
 {
     if (!live12())
@@ -254,12 +275,15 @@ void installPluginCloseHook()
     menufixTrace("pluginclose: observer hooked\n");
 }
 
+void maxViewCreated(Display *dpy, Window w, Window parent, void *ret); // maxviews.cpp
+
 extern "C" Window XCreateWindow(Display *dpy, Window parent, int x, int y, unsigned width,
                                 unsigned height, unsigned border, int depth, unsigned cls,
                                 Visual *visual, unsigned long mask, XSetWindowAttributes *attrs)
 {
     static auto real = next<decltype(&XCreateWindow)>("XCreateWindow");
     const Window w = real(dpy, parent, x, y, width, height, border, depth, cls, visual, mask, attrs);
+    maxViewCreated(dpy, w, parent, __builtin_return_address(0)); // Max device view hosts
     if (w && currentProp && parent == DefaultRootWindow(dpy)) {
         if (!wmDeleteWindow) {
             wmProtocols = XInternAtom(dpy, "WM_PROTOCOLS", False);
@@ -279,6 +303,7 @@ extern "C" Window XCreateWindow(Display *dpy, Window parent, int x, int y, unsig
             XSelectInput(dpy, w, attributes.your_event_mask | StructureNotifyMask);
         menufixTrace("pluginclose: editor window 0x%x\n", int(w));
         liveOwnPluginWindow(dpy, w);
+        editorCursorAdd(dpy, w);
     }
     return w;
 }
@@ -347,6 +372,7 @@ bool maxViewMoveResize(Display *dpy, Window w, int &x, int &y, unsigned &width, 
 void maxViewMapped(Display *dpy, Window w, void *ret);
 void maxViewUnmapped(Window w, void *ret);
 void maxViewForget(Window w);
+bool maxViewMapHeld(Window w, void *ret);
 
 extern "C" int XMoveResizeWindow(Display *dpy, Window w, int x, int y, unsigned width, unsigned height)
 {
@@ -365,6 +391,8 @@ extern "C" int XMoveResizeWindow(Display *dpy, Window w, int x, int y, unsigned 
 extern "C" int XMapWindow(Display *dpy, Window w)
 {
     static auto real = next<decltype(&XMapWindow)>("XMapWindow");
+    if (maxViewMapHeld(w, __builtin_return_address(0)))
+        return 1; // a Max device view host Live shows before placing it
     maxViewMapped(dpy, w, __builtin_return_address(0));
     if (pendingUnmaps.remove(w)) {
         menufixTrace("pluginclose: editor 0x%x hidden and shown again, kept mapped\n", int(w));
@@ -428,6 +456,7 @@ extern "C" int XDestroyWindow(Display *dpy, Window w)
     static auto real = next<decltype(&XDestroyWindow)>("XDestroyWindow");
     maxViewForget(w);
     editorKeysForget(w);
+    editorCursorForget(w);
     editorPlacementSave(dpy, w); // needs the plug-in's name, which editorColourForget drops
     editorPlacementForget(w);
     editorColourForget(w);

@@ -564,10 +564,29 @@ bool focusInsideLive(Display *dpy, Window w)
     }
     return false;
 }
+// A window whose WM_CLASS names a plug-in bridge's client: current yabridge
+// and Wine windows carry no WM_STATE, but their class names yabridge, Wine or
+// the client's .exe (from PR #17).
+bool bridgeClientWindow(Display *dpy, Window w)
+{
+    XClassHint hint = {};
+    if (!XGetClassHint(dpy, w, &hint))
+        return false;
+    const QByteArray cls = QByteArray(hint.res_class ? hint.res_class : "").toLower();
+    const QByteArray name = QByteArray(hint.res_name ? hint.res_name : "").toLower();
+    if (hint.res_name)
+        XFree(hint.res_name);
+    if (hint.res_class)
+        XFree(hint.res_class);
+    return cls.contains("yabridge") || cls.contains("wine") || cls.endsWith(".exe") || name.endsWith(".exe");
+}
+
 // Whether a plug-in bridge has embedded a client window in the editor (a child
-// of the editor whose own child carries WM_STATE, as yabridge embeds Wine's
-// window). Such a bridge gives its plug-in the keyboard by focusing the editor
-// window while the pointer is over the plug-in, so that focus stays put.
+// of the editor whose own child carries WM_STATE, as older yabridge embeds
+// Wine's window, or a bridge client's WM_CLASS). Such a bridge gives its
+// plug-in the keyboard by focusing the editor window while the pointer is over
+// the plug-in, so that focus stays put. The check runs on every focus of the
+// editor, so a bridge window that appears later is found on the next one.
 bool hostsEmbeddedClient(Display *dpy, Window editor, Window catcher)
 {
     const Atom wmState = XInternAtom(dpy, "WM_STATE", False);
@@ -584,6 +603,7 @@ bool hostsEmbeddedClient(Display *dpy, Window editor, Window catcher)
         if (!XQueryTree(dpy, kids[i], &root, &parent, &inner, &innerCount))
             continue;
         for (unsigned j = 0; j < innerCount && !found; ++j) {
+            found = bridgeClientWindow(dpy, inner[j]);
             int propCount = 0;
             Atom *props = XListProperties(dpy, inner[j], &propCount);
             for (int k = 0; k < propCount; ++k)
@@ -612,6 +632,17 @@ void releaseHeld(EditorKeys &keys)
     keys.down.clear();
 }
 } // namespace
+
+// Whether a plug-in bridge (yabridge, Wine) has embedded its window in the
+// editor. pluginclose.cpp and vst3window11.cpp give such an editor no new
+// scale while it is open: yabridge passes it on and the plug-in asks for the
+// larger size, but the Wine window keeps drawing at the old one, so the rest
+// of the editor stayed black (Kickstart 2, 2026-12-18). It gets the scale when
+// it opens, as before.
+bool editorHostsBridge(Display *dpy, Window editor)
+{
+    return hostsEmbeddedClient(dpy, editor, None);
+}
 
 void editorKeysTrack(Display *dpy, Window editor, Window owner)
 {

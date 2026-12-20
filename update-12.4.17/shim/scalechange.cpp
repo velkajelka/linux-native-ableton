@@ -33,6 +33,13 @@
 // the size it had on screen before (Windows keeps a window's size in DIPs
 // across a DPI change too).
 //
+// Open VST3 plug-in editors kept the scale they opened with: drawn at the old
+// size, in a window the plug-in then sized back to it (25 % too large on
+// screen after 250 % -> 200 %). Right after the new ratio is applied, each
+// open editor's view is given it (IPlugViewContentScaleSupport, as when an
+// editor opens; LIVE_PLUGIN_SCALE=0 turns both off), and a plug-in that
+// supports it redraws and asks for its new window size.
+//
 // LIVE_FOLLOW_SCALE=0 turns this off.
 #include <QAbstractNativeEventFilter>
 #include <QElapsedTimer>
@@ -53,6 +60,8 @@
 #include <unistd.h>
 
 void menufixTrace(const char *fmt, int a = 0, int b = 0, int c = 0);
+void pluginEditorsRescale();   // pluginclose.cpp (Live 12)
+void editorWindows11Rescale(); // vst3window11.cpp (Live 11)
 
 // A number from the root window's resources (RESOURCE_MANAGER), read from
 // the server each time; 0 when it is not set. libXcursor and Qt read them once.
@@ -220,6 +229,9 @@ void applyDpi(double dpi)
     const int windows = resendGeometries();
     menufixTrace("scalechange: Xft.dpi %d, %d windows, ratio %d/100\n", int(dpi), windows,
                  int(std::lround(QGuiApplication::primaryScreen()->devicePixelRatio() * 100)));
+    // Open plug-in editors at the new ratio (each list is empty on the other Live).
+    pluginEditorsRescale();
+    editorWindows11Rescale();
     // After Live has drawn once at the new ratio and published its minimum.
     QTimer::singleShot(300, qApp, [sizes] {
         transition = false;

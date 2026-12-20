@@ -1,5 +1,6 @@
-// libpackmeta.so: the pack metadata fix (packmeta.cpp) as a preload library of its own, libc
-// only, so that the programs Live starts get it too. Live does not read a pack's Metadata.cfg
+// libpackmeta.so: the pack metadata fix (packmeta.cpp) and the file indexer's folder-watch fix
+// (indexwatch.cpp) as a preload library of its own, libc only, so that the programs Live starts
+// get it too. Live does not read a pack's Metadata.cfg
 // itself: its file indexer (Ableton Index) does, and Live's helpers run without libmenufix.so
 // (menufix.cpp keeps only the emulator, libpathfix.so and this library in their preload).
 // The launcher preloads it after libmenufix.so; the shim's fopen (licensing.cpp) reaches this

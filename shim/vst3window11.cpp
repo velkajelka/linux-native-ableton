@@ -70,6 +70,9 @@ void menufixTrace(const char *fmt, int a = 0, int b = 0, int c = 0);
 bool redirectFunction(uintptr_t fn, const unsigned char *prologue, size_t len, void *target); // hook.cpp
 void *qtRunLoop();                                                                            // vst3runloop.cpp
 void liveOwnPluginWindow(Display *dpy, Window editor);                                        // window.cpp
+void editorCursorAdd(Display *dpy, Window editor);                                            // dragcursor.cpp
+void editorCursorForget(Window editor);                                                       // dragcursor.cpp
+bool editorHostsBridge(Display *dpy, Window editor);                                          // window.cpp
 
 // Not in an anonymous namespace: GCC would then compile calls into the
 // plug-in's objects to __cxa_pure_virtual (see vst3runloop.cpp).
@@ -372,6 +375,7 @@ public:
         XSetWMProtocols(display, window, &wmDeleteWindow, 1);
         XSelectInput(display, window, StructureNotifyMask);
         liveOwnPluginWindow(display, window);
+        editorCursorAdd(display, window);
         {
             FpGuard fp;
             result = view->canResize();
@@ -434,6 +438,7 @@ public:
             return;
         label("VST3: failed to destroy platform Window");
         windows.remove(window);
+        editorCursorForget(window);
         pendingUnmap = false;
         XDestroyWindow(display, window);
         removeLiveTask({&pollTask, this});
@@ -534,6 +539,21 @@ public:
     }
 
     bool pendingUnmap = false;
+
+    // After a change of the desktop scale (editorWindows11Rescale): the view
+    // gets the new scale, and the plug-in asks for its new size (setRect).
+    void rescale()
+    {
+        if (!view)
+            return;
+        if (window && editorHostsBridge(display, window)) { // window.cpp: Wine keeps the old size
+            menufixTrace("vst3window: editor 0x%x is bridged, scale left as it is\n", int(window));
+            return;
+        }
+        FpGuard fp;
+        scaled = false;
+        setScale();
+    }
 
 private:
     // Live 12: 0x3e942e0, every 50 ms.
@@ -712,6 +732,16 @@ void **makeWindow(void **out, ViewHolder **holder, const EditorWindow::Closed *c
 }
 
 } // namespace vst3win
+
+// The desktop scale changed (scalechange.cpp): every open Live 11 editor's
+// view gets the new scale, as the Live 12 shim's pluginEditorsRescale.
+void editorWindows11Rescale()
+{
+    const QList<vst3win::EditorWindow *> open = vst3win::windows.values();
+    for (vst3win::EditorWindow *editor : open)
+        if (vst3win::windows.values().contains(editor)) // a resize may close another
+            editor->rescale();
+}
 
 void installVst3Window11()
 {

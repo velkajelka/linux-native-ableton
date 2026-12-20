@@ -217,8 +217,9 @@ uintptr_t mainExecutableBase()
 // does), so editors open at 1x next to a scaled Live. Live creates the view
 // in 0x3f90d30 (out: a {bool, IPlugView *} holder, then sizes its window from
 // getSize). The hook passes the scale of the window Live is in right after
-// the view exists, before Live asks for the size. LIVE_PLUGIN_SCALE=0 turns
-// it off. The hook also hands each new view to pluginclose.cpp, which needs
+// the view exists, before Live asks for the size. When the desktop scale
+// changes while Live runs, open editors get the new one (rescalePluginView).
+// LIVE_PLUGIN_SCALE=0 turns both off. The hook also hands each new view to pluginclose.cpp, which needs
 // it for the editor window Live creates next (resizes by the window manager).
 using CreateViewFn = void *(*)(void **out, void *plugin);
 CreateViewFn liveCreateView;
@@ -257,6 +258,27 @@ void *createView(void **out, void *plugin)
 }
 
 } // namespace
+
+// After a change of the desktop scale (scalechange.cpp, through
+// pluginclose.cpp's list of open editors): the view gets the scale it would
+// get if it opened now. The plug-in redraws at it and asks for its new size
+// (IPlugFrame::resizeView), which Live applies to the editor window through
+// pluginclose.cpp's resize interposers. A view without content scale support
+// is left as it is.
+void rescalePluginView(void *opaque)
+{
+    auto *view = static_cast<FUnknown *>(opaque);
+    void *support = nullptr;
+    if (!scaleEditors || !view)
+        return;
+    if (view->queryInterface(reinterpret_cast<const char *>(kIPlugViewContentScaleSupportIID), &support) != kResultOk
+        || !support)
+        return;
+    const float scale = float(editorScale());
+    const tresult r = static_cast<IPlugViewContentScaleSupport *>(support)->setContentScaleFactor(scale);
+    static_cast<IPlugViewContentScaleSupport *>(support)->release();
+    menufixTrace("pluginscale: open editor now %d%% -> %d\n", qRound(scale * 100), r);
+}
 
 void *hookFunction(uintptr_t fn, const unsigned char *prologue, size_t len, void *replacement); // hook.cpp
 bool redirectFunction(uintptr_t fn, const unsigned char *prologue, size_t len, void *target);    // hook.cpp
