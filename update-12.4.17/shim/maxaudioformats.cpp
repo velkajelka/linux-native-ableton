@@ -548,6 +548,15 @@ bool readerReadSamples(void *self, int *const *dest, int numDest, int offset, in
     return true;
 }
 
+// juce::AudioFormat is abstract, so its own deleting destructor (slot 1) is a trap (ud2): Max's
+// manager deletes its formats when Max shuts down (quitting Live), which crashed there. Ours runs
+// the base destructor (slot 0) and frees the object.
+void formatDelete(void *self)
+{
+    reinterpret_cast<void (*)(void *)>(mx.formatVtable[2 + 0])(self);
+    ::operator delete(self);
+}
+
 bool formatIsCompressed(void *)
 {
     return true;
@@ -792,6 +801,7 @@ void installInMax(void *handle)
     // Pure slots of juce::AudioFormat from Cycling's format (sample rates, bit depths, stereo, mono).
     for (int s : {4, 5, 6, 7})
         mx.formatVtable[2 + s] = c74Format[2 + s];
+    mx.formatVtable[2 + 1] = reinterpret_cast<void *>(formatDelete);
     mx.formatVtable[2 + 8] = reinterpret_cast<void *>(formatIsCompressed);
     mx.formatVtable[2 + 12] = reinterpret_cast<void *>(formatCreateReader);
     mx.formatVtable[2 + 15] = reinterpret_cast<void *>(formatCreateWriter);
