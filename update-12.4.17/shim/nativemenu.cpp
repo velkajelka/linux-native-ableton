@@ -79,6 +79,7 @@ constexpr size_t kMenuSubmenus = 0xd8;   // std::vector<LMenu *>: the submenus t
 constexpr size_t kMenuWillOpen = 0xb0;   // void (*)(void *) + argument at 0xb8; fills dynamic menus
 
 uintptr_t base;
+bool menuTreeKnown; // the addresses above are for the running build
 
 template <typename T> T field(uintptr_t obj, size_t offset)
 {
@@ -364,6 +365,24 @@ void fillMenu(QMenu *menu)
         });
     }
     menufixTrace("nativemenu: menu with %d entries, %d px high\n", menu->actions().size(), menu->sizeHint().height());
+}
+
+// The command of the menu entry whose shortcut is Ctrl + key (a Live key code), 0 if none.
+int commandWithShortcut(uintptr_t menu, int key)
+{
+    for (const uintptr_t entry : children(menu)) {
+        if (!entry)
+            continue;
+        if (isMenu(entry)) {
+            if (const int id = commandWithShortcut(entry, key))
+                return id;
+            continue;
+        }
+        const int mods = field<int>(entry, kEntryModifiers);
+        if (field<int>(entry, kEntryKey) == key && (mods & 0xc) && !(mods & 3) && field<int>(entry, kEntryId))
+            return field<int>(entry, kEntryId);
+    }
+    return 0;
 }
 
 QString signature()
@@ -989,6 +1008,22 @@ void installMenuStyle11()
 
 } // namespace
 
+// Runs the command that has the shortcut Ctrl + letter in Live's menus
+// (shortcutkeys.cpp). False when there is none, or on another Live build.
+bool liveMenuShortcut(char letter)
+{
+    if (!menuTreeKnown || !isMenu(rootMenu()))
+        return false;
+    const int id = commandWithShortcut(rootMenu(), 0x0b + letter - 'A');
+    if (!id)
+        return false;
+    const bool enabled = live<bool (*)(void *, int)>(kIsEnabled)(commandManager(), id);
+    menufixTrace("nativemenu: Ctrl+%c, enabled %d\n", letter, enabled);
+    if (enabled)
+        live<void (*)(int, bool)>(kRunMenuCommand)(id, true);
+    return true;
+}
+
 void installNativeMenu()
 {
     if (qgetenv("LIVE_NATIVE_MENU") == "0")
@@ -1005,6 +1040,7 @@ void installNativeMenu()
     }
     if (!live12())
         return; // not ported to this Live build
+    menuTreeKnown = true;
     if (live1216()) { // the same code and layouts (12.4.17: the same addresses, below its moved code)
         kGetTheme = 0x22cab90;
         kGetColor = 0x22cac80;

@@ -86,6 +86,7 @@ void installSleepInhibit();
 void installPointerWarp();
 void installScaleFollow();
 void installWheelGestures(); // wheelgestures.cpp
+void installShortcutKeys();  // shortcutkeys.cpp
 void installMenuPlacement(); // menuplacement.cpp
 void installMaxAudioFormats(); // maxaudioformats.cpp
 void installMaxErrorFix();     // maxerror.cpp
@@ -300,6 +301,7 @@ static void installMenuCloser()
     installPointerWarp();
     installScaleFollow();
     installWheelGestures();
+    installShortcutKeys();
     installMenuPlacement();
     installMaxAudioFormats();
     installMaxErrorFix();
