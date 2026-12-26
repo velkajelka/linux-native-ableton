@@ -303,6 +303,10 @@ __attribute__((constructor(102))) void setUpEnvironment()
             libs += std::string(":") + old;
     setenv("LD_LIBRARY_PATH", libs.c_str(), 1);
 
+    // For the plug-in scanner, which ends when Live does (packmeta-preload.cpp).
+    if (!strcmp(exe + app.size(), "/Live"))
+        setenv("MENUFIX_LIVE_PID", std::to_string(getpid()).c_str(), 1);
+
     // The launcher already switched HOME when LIVE_USER_HOME is set.
     if (!getenv("LIVE_USER_HOME")) {
         const char *home = getenv("HOME");

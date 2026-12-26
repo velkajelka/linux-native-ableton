@@ -8,71 +8,55 @@
 // and in a portable folder HOME and XDG_*_HOME pointing into live-home, so a
 // browser started there had a new, empty profile (not signed in to ableton.com).
 //
-// A program in kOpeners (or sh -c running one) gets the environment Live was
-// started with instead: the values below as they were before the launcher
-// (LD_PRELOAD, LD_LIBRARY_PATH: LIVE_DESKTOP_* from tools/launcher.c) and the
-// shim (the rest, recorded at constructor priority 101, before standalone.cpp
-// changes them at 102) set them. Everything else stays as Live has it.
-// The list is built in the parent (at start-up and before each fork), because
-// the exec hooks run in the child, where nothing may be allocated.
-#include <atomic>
+// Live itself also changes its environment: it sets XDG_CURRENT_DESKTOP to
+// "NoDesktop". Chromium browsers choose the keyring by that name. Started that
+// way while no browser window was open, Brave used no keyring: it could not read
+// its cookies and deleted them (every login gone), and lost the dark theme.
+//
+// So a program in kOpeners (or sh -c running one) gets the whole environment Live
+// was started with, not Live's own with some variables put back. It is recorded at
+// constructor priority 101: before standalone.cpp (102) and before Live's own code.
+// Only the launcher ran earlier (tools/launcher.c): LD_PRELOAD and LD_LIBRARY_PATH
+// are taken from its LIVE_DESKTOP_* variables, and its own variables are left out.
+// The list is built once and never changed, because the exec hooks run in a forked
+// child, where nothing may be allocated.
 #include <cstdlib>
 #include <cstring>
-#include <mutex>
-#include <pthread.h>
 #include <string>
 #include <unistd.h>
 #include <vector>
 
 extern char **environ;
 void menufixTrace(const char *fmt, int a = 0, int b = 0, int c = 0);
-extern __attribute__((visibility("hidden"))) bool shimActive;
+extern __attribute__((visibility("hidden"))) bool shimActive; // embedded.cpp
 
 namespace {
 
-const char *const kRestored[] = {"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "QT_PLUGIN_PATH",
-                                 "QT_QPA_FONTDIR", "QT_QPA_PLATFORM", "QT_QPA_PLATFORMTHEME",
-                                 "QT_SCALE_FACTOR_ROUNDING_POLICY", "LC_NUMERIC", "LC_ALL", "PIPEWIRE_ALSA",
-                                 "LIVEDEBUGOPTIONS"};
+// The launcher's own variables. LIVE_USER_HOME above all: with it, a launcher started
+// from there (a browser opening an ableton: link) takes HOME for switched already and
+// leaves a portable live-home.
+const char *const kLauncherOnly[] = {"LIVE_USER_HOME", "LIVE_DESKTOP_LD_PRELOAD", "LIVE_DESKTOP_LD_LIBRARY_PATH",
+                                     "LIVE_REAL_ROOT", "LIVE_LINK_ROOT", "LIVE_PATHFIX_OLDSTAT"};
 const char *const kFromLauncher[] = {"LD_PRELOAD", "LD_LIBRARY_PATH"};
 const char *const kOpeners[] = {"xdg-open",   "xdg-email",  "gio",         "kde-open",   "kde-open5",
                                 "kde-open6",  "kioclient",  "kioclient5",  "kioclient6", "exo-open",
                                 "gnome-open", "gvfs-open",  "x-www-browser", "sensible-browser", "www-browser"};
 
-struct Saved {
-    std::string name, value;
-    bool set;
-};
-std::vector<Saved> &saved()
-{
-    static std::vector<Saved> s;
-    return s;
-}
-bool recorded;
-
-// Two buffers: a child of vfork() or of a fork() racing a rebuild reads the
-// published one while the other is filled.
 struct Env {
     std::vector<std::string> strings;
     std::vector<char *> pointers;
 };
-Env buffers[2];
-std::atomic<Env *> published{nullptr};
-std::mutex rebuilding;
-
-size_t nameLength(const char *entry)
+Env &started()
 {
-    const char *eq = strchr(entry, '=');
-    return eq ? size_t(eq - entry) : strlen(entry);
+    static Env e;
+    return e;
 }
+bool ready; // set by installDesktopEnv(): in Live, not in its helpers
 
-bool managed(const char *entry)
+bool named(const char *entry, const char *name)
 {
-    const size_t n = nameLength(entry);
-    for (const Saved &s : saved())
-        if (s.name.size() == n && !strncmp(entry, s.name.c_str(), n))
-            return true;
-    return false;
+    const size_t n = strlen(name);
+    return !strncmp(entry, name, n) && entry[n] == '=';
 }
 
 const char *baseName(const char *path)
@@ -93,49 +77,35 @@ bool isOpenerName(const char *name, size_t len)
 
 __attribute__((constructor(101))) static void recordDesktopEnv()
 {
-    for (const char *name : kRestored) {
-        // A launcher that already switched HOME keeps the user's in LIVE_USER_HOME.
-        const char *value = !strcmp(name, "HOME") && getenv("LIVE_USER_HOME") ? getenv("LIVE_USER_HOME") : getenv(name);
-        saved().push_back({name, value ? value : "", value != nullptr});
+    std::vector<std::string> &strings = started().strings;
+    // A launcher that already switched HOME keeps the user's in LIVE_USER_HOME.
+    const char *userHome = getenv("LIVE_USER_HOME");
+    for (char **e = environ; e && *e; ++e) {
+        bool skip = userHome && named(*e, "HOME");
+        for (const char *name : kLauncherOnly)
+            skip = skip || named(*e, name);
+        for (const char *name : kFromLauncher) // as it is when not started by this launcher
+            skip = skip || (named(*e, name) && getenv((std::string("LIVE_DESKTOP_") + name).c_str()));
+        if (!skip)
+            strings.emplace_back(*e);
     }
+    if (userHome)
+        strings.push_back(std::string("HOME=") + userHome);
     for (const char *name : kFromLauncher) {
-        const std::string key = std::string("LIVE_DESKTOP_") + name;
-        const char *value = getenv(key.c_str());
-        if (!value) { // not started by this launcher: leave the variable as it is
-            continue;
-        }
-        const bool set = strcmp(value, "-") != 0;
-        saved().push_back({name, set ? value : "", set});
+        const char *value = getenv((std::string("LIVE_DESKTOP_") + name).c_str());
+        if (value && strcmp(value, "-") != 0) // "-": it was not set
+            strings.push_back(std::string(name) + "=" + value);
     }
-    recorded = true;
-}
-
-// Builds the environment for openers from the current one; in the parent only.
-void rebuildDesktopEnv()
-{
-    if (!recorded)
-        return;
-    std::lock_guard<std::mutex> lock(rebuilding);
-    Env *next = published.load() == &buffers[0] ? &buffers[1] : &buffers[0];
-    next->strings.clear();
-    next->pointers.clear();
-    for (char **e = environ; e && *e; ++e)
-        if (!managed(*e))
-            next->strings.emplace_back(*e);
-    for (const Saved &s : saved())
-        if (s.set)
-            next->strings.push_back(s.name + "=" + s.value);
-    for (std::string &s : next->strings)
-        next->pointers.push_back(&s[0]);
-    next->pointers.push_back(nullptr);
-    published.store(next);
+    for (std::string &s : strings)
+        started().pointers.push_back(&s[0]);
+    started().pointers.push_back(nullptr);
 }
 
 // The environment for path/argv when it is a program that opens links (or
 // sh -c running one), else null. Safe in a forked child (no allocation).
 char *const *desktopEnvFor(const char *path, char *const argv[])
 {
-    if (!shimActive || !path)
+    if (!path)
         return nullptr;
     const char *name = baseName(path);
     bool opener = isOpenerName(name, strlen(name));
@@ -150,14 +120,13 @@ char *const *desktopEnvFor(const char *path, char *const argv[])
     }
     if (!opener)
         return nullptr;
-    Env *env = published.load();
-    return env ? env->pointers.data() : nullptr;
+    return ready ? started().pointers.data() : nullptr;
 }
 
 // The same for system(): the command line itself.
 bool commandIsOpener(const char *command)
 {
-    if (!shimActive || !command)
+    if (!command)
         return false;
     const char *cmd = command + strspn(command, " \t");
     const char *end = cmd + strcspn(cmd, " \t");
@@ -168,12 +137,11 @@ bool commandIsOpener(const char *command)
     return isOpenerName(word, size_t(end - word));
 }
 
-// From the shim's start-up (menufix.cpp), after the environment is set up.
+// From the shim's start-up (menufix.cpp).
 void installDesktopEnv()
 {
-    if (!shimActive || !recorded)
+    if (!shimActive)
         return;
-    rebuildDesktopEnv();
-    pthread_atfork(rebuildDesktopEnv, nullptr, nullptr);
-    menufixTrace("desktopenv: %d variables restored for link openers\n", int(saved().size()));
+    ready = true;
+    menufixTrace("desktopenv: %d variables kept for link openers\n", int(started().strings.size()));
 }
